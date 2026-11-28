@@ -3,13 +3,21 @@ import api from "./api";
 
 const API_URL = "/beneficiaries";
 
-// Admin: get all beneficiaries
-export const getBeneficiaries = () =>
-  api.get(API_URL);
+// Admin: get all beneficiaries with optional search and filters
+export const getBeneficiaries = (params) =>
+  api.get(API_URL, { params });
 
 // Admin: get beneficiary by ID
 export const getBeneficiaryById = (id) =>
   api.get(`${API_URL}/${id}`);
+
+// Admin: update beneficiary active/inactive status
+export const updateBeneficiaryStatus = (id, active) =>
+  api.patch(`${API_URL}/${id}/status`, { active });
+
+// Admin: get all applications submitted by a beneficiary
+export const getBeneficiaryApplications = (id) =>
+  api.get(`${API_URL}/${id}/applications`);
 
 // Logged-in beneficiary: get own profile
 export const getMyBeneficiaryProfile = () =>

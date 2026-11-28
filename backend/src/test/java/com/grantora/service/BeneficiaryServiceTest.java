@@ -14,6 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.lang.reflect.Field;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -139,6 +140,108 @@ class BeneficiaryServiceTest {
                 () -> service.getMyProfile(user.getEmail()));
 
         assertEquals(404, exception.getStatusCode().value());
+    }
+
+    @Test
+    void getAllBeneficiariesFiltersByStatusCategoryStateDistrictAndSearch() {
+        User u1 = new User();
+        u1.setFullName("John Doe");
+        u1.setEmail("john@example.test");
+        u1.setPhone("9876543210");
+        u1.setActive(true);
+        Beneficiary b1 = new Beneficiary();
+        b1.setUser(u1);
+        b1.setCategory("OBC");
+        b1.setState("Karnataka");
+        b1.setDistrict("Udupi");
+
+        User u2 = new User();
+        u2.setFullName("Jane Smith");
+        u2.setEmail("jane@example.test");
+        u2.setPhone("9123456780");
+        u2.setActive(false);
+        Beneficiary b2 = new Beneficiary();
+        b2.setUser(u2);
+        b2.setCategory("SC");
+        b2.setState("Kerala");
+        b2.setDistrict("Kochi");
+
+        when(beneficiaryRepository.findAll()).thenReturn(List.of(b1, b2));
+
+        // Test status ACTIVE
+        List<BeneficiaryResponse> activeList = service.getAllBeneficiaries(null, "ACTIVE", null, null, null);
+        assertEquals(1, activeList.size());
+        assertEquals("John Doe", activeList.get(0).fullName());
+
+        // Test status INACTIVE
+        List<BeneficiaryResponse> inactiveList = service.getAllBeneficiaries(null, "INACTIVE", null, null, null);
+        assertEquals(1, inactiveList.size());
+        assertEquals("Jane Smith", inactiveList.get(0).fullName());
+
+        // Test category filter
+        List<BeneficiaryResponse> catList = service.getAllBeneficiaries(null, null, "SC", null, null);
+        assertEquals(1, catList.size());
+        assertEquals("Jane Smith", catList.get(0).fullName());
+
+        // Test state & district filter
+        List<BeneficiaryResponse> locationList = service.getAllBeneficiaries(null, null, null, "Karnataka", "Udupi");
+        assertEquals(1, locationList.size());
+        assertEquals("John Doe", locationList.get(0).fullName());
+
+        // Test search filter
+        List<BeneficiaryResponse> searchList = service.getAllBeneficiaries("Jane", null, null, null, null);
+        assertEquals(1, searchList.size());
+        assertEquals("Jane Smith", searchList.get(0).fullName());
+    }
+
+    @Test
+    void updateBeneficiaryStatusTogglesUserAccountState() {
+        Beneficiary b = new Beneficiary();
+        b.setUser(user);
+        when(beneficiaryRepository.findById(10L)).thenReturn(Optional.of(b));
+
+        BeneficiaryResponse res = service.updateBeneficiaryStatus(10L, false);
+
+        assertEquals(false, user.getActive());
+        assertEquals(false, res.active());
+        verify(userRepository).save(user);
+
+        BeneficiaryResponse resActive = service.updateBeneficiaryStatus(10L, true);
+        assertEquals(true, user.getActive());
+        assertEquals(true, resActive.active());
+    }
+
+    @Test
+    void updateBeneficiaryStatusThrowsWhenNotFound() {
+        when(beneficiaryRepository.findById(999L)).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class, () -> service.updateBeneficiaryStatus(999L, true));
+    }
+
+    @Test
+    void getBeneficiaryByIdReturnsDetailsOrThrows() {
+        Beneficiary b = new Beneficiary();
+        b.setUser(user);
+        b.setDistrict("Udupi");
+        when(beneficiaryRepository.findById(10L)).thenReturn(Optional.of(b));
+        when(beneficiaryRepository.findById(999L)).thenReturn(Optional.empty());
+
+        BeneficiaryResponse found = service.getBeneficiaryById(10L);
+        assertEquals("Udupi", found.district());
+
+        assertThrows(RuntimeException.class, () -> service.getBeneficiaryById(999L));
+    }
+
+    @Test
+    void deleteBeneficiaryDeletesRecordOrThrows() {
+        Beneficiary b = new Beneficiary();
+        when(beneficiaryRepository.findById(10L)).thenReturn(Optional.of(b));
+        when(beneficiaryRepository.findById(999L)).thenReturn(Optional.empty());
+
+        service.deleteBeneficiary(10L);
+        verify(beneficiaryRepository).delete(b);
+
+        assertThrows(RuntimeException.class, () -> service.deleteBeneficiary(999L));
     }
 
     private BeneficiaryRequest profileRequest(String address, String phone) {

@@ -233,3 +233,118 @@
     grid-template-columns: 1fr;
   }
 }
+
+.admin-dashboard__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  background: var(--color-surface-low);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+}
+
+.admin-dashboard__filter-input {
+  flex: 1 1 200px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 6px;
+  background: var(--color-surface-lowest);
+  color: var(--color-on-surface);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.admin-dashboard__filter-select {
+  padding: 8px 12px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 6px;
+  background: var(--color-surface-lowest);
+  color: var(--color-on-surface);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.admin-dashboard__status-badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.admin-dashboard__status-badge--active {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.admin-dashboard__status-badge--inactive {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.admin-dashboard__status-btn--activate {
+  border-color: #10b981;
+  color: #059669;
+}
+
+.admin-dashboard__status-btn--activate:hover:not(:disabled) {
+  background: #d1fae5;
+}
+
+.admin-dashboard__status-btn--deactivate {
+  border-color: #f59e0b;
+  color: #d97706;
+}
+
+.admin-dashboard__status-btn--deactivate:hover:not(:disabled) {
+  background: #fef3c7;
+}
+
+.admin-dashboard__apps-section {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-outline-variant);
+}
+
+.admin-dashboard__apps-section h3 {
+  margin: 0 0 14px;
+  font-size: 1.1rem;
+  color: var(--color-on-surface);
+}
+
+.admin-dashboard__app-card {
+  padding: 16px;
+  margin-bottom: 12px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-low);
+}
+
+.admin-dashboard__app-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.admin-dashboard__doc-badge {
+  display: inline-block;
+  margin: 4px;
+  padding: 4px 10px;
+  background: var(--color-surface-lowest);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 4px;
+  font-size: 0.85rem;
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.admin-dashboard__doc-badge:hover {
+  text-decoration: underline;
+}
+

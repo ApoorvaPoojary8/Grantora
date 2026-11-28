@@ -109,6 +109,22 @@ public class GrantApplicationService {
     }
 
     @Transactional(readOnly = true)
+    public List<GrantApplicationResponse> getApplicationsByScheme(Long schemeId) {
+        return applicationRepository.findByScheme_IdOrderByIdDesc(schemeId)
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<GrantApplicationResponse> getApplicationsByBeneficiary(Long beneficiaryId) {
+        return applicationRepository.findByBeneficiary_IdOrderByIdDesc(beneficiaryId)
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<GrantApplicationResponse> getMyApplications(String email) {
         Beneficiary beneficiary = getBeneficiary(email);
         return applicationRepository
