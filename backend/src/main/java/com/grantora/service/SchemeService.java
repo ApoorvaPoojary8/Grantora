@@ -25,7 +25,43 @@ public class SchemeService {
     }
 
     public List<Scheme> getAllSchemes() {
-        return schemeRepository.findAll();
+        return getAllSchemes(null, null, null, null);
+    }
+
+    public List<Scheme> getAllSchemes(String search, String status, String category, String department) {
+        List<Scheme> all = schemeRepository.findAll();
+        return all.stream()
+                .filter(s -> {
+                    if (status != null && !status.isBlank()) {
+                        if (!status.trim().equalsIgnoreCase(s.getStatus())) {
+                            return false;
+                        }
+                    }
+                    if (category != null && !category.isBlank()) {
+                        if (s.getSchemeCategory() == null ||
+                                !s.getSchemeCategory().trim().equalsIgnoreCase(category.trim())) {
+                            return false;
+                        }
+                    }
+                    if (department != null && !department.isBlank()) {
+                        if (s.getDepartment() == null ||
+                                !s.getDepartment().trim().equalsIgnoreCase(department.trim())) {
+                            return false;
+                        }
+                    }
+                    if (search != null && !search.isBlank()) {
+                        String query = search.trim().toLowerCase(Locale.ROOT);
+                        boolean matchesName = s.getSchemeName() != null && s.getSchemeName().toLowerCase(Locale.ROOT).contains(query);
+                        boolean matchesDesc = s.getDescription() != null && s.getDescription().toLowerCase(Locale.ROOT).contains(query);
+                        boolean matchesDept = s.getDepartment() != null && s.getDepartment().toLowerCase(Locale.ROOT).contains(query);
+                        boolean matchesCat = s.getSchemeCategory() != null && s.getSchemeCategory().toLowerCase(Locale.ROOT).contains(query);
+                        if (!matchesName && !matchesDesc && !matchesDept && !matchesCat) {
+                            return false;
+                        }
+                    }
+                    return true;
+                })
+                .toList();
     }
 
     public Scheme getSchemeById(Long id) {
@@ -47,18 +83,35 @@ public class SchemeService {
         existing.setSchemeName(updatedScheme.getSchemeName());
         existing.setDescription(updatedScheme.getDescription());
         existing.setDepartment(updatedScheme.getDepartment());
+        existing.setSchemeCategory(updatedScheme.getSchemeCategory());
+        existing.setBudget(updatedScheme.getBudget());
+        existing.setMinimumGrantAmount(updatedScheme.getMinimumGrantAmount());
         existing.setMinimumAge(updatedScheme.getMinimumAge());
         existing.setMaximumAge(updatedScheme.getMaximumAge());
         existing.setMaximumAnnualIncome(updatedScheme.getMaximumAnnualIncome());
         existing.setMaximumGrantAmount(updatedScheme.getMaximumGrantAmount());
         existing.setEligibilityThreshold(updatedScheme.getEligibilityThreshold());
         existing.setEligibleCategories(updatedScheme.getEligibleCategories());
+        existing.setRequiredDocuments(updatedScheme.getRequiredDocuments());
         replaceQuestions(existing, updatedScheme.getEligibilityQuestions());
         existing.setApplicationStartDate(updatedScheme.getApplicationStartDate());
         existing.setApplicationEndDate(updatedScheme.getApplicationEndDate());
         existing.setStatus(updatedScheme.getStatus());
 
         return schemeRepository.save(existing);
+    }
+
+    public Scheme updateSchemeStatus(Long id, String status) {
+        if (status == null || status.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Status cannot be blank");
+        }
+        String normalizedStatus = status.trim().toUpperCase(Locale.ROOT);
+        if (!List.of("DRAFT", "ACTIVE", "INACTIVE").contains(normalizedStatus)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid scheme status: " + status);
+        }
+        Scheme scheme = getSchemeById(id);
+        scheme.setStatus(normalizedStatus);
+        return schemeRepository.save(scheme);
     }
 
     private void replaceQuestions(
@@ -87,6 +140,64 @@ public class SchemeService {
     }
 
     private void validateEligibilityConfiguration(Scheme scheme) {
+        if (scheme.getSchemeCategory() != null) {
+            String trimmedCat = scheme.getSchemeCategory().trim();
+            if (trimmedCat.length() > 100) {
+                invalidConfiguration("Scheme category must be at most 100 characters");
+            }
+            scheme.setSchemeCategory(trimmedCat.isEmpty() ? null : trimmedCat);
+        }
+        if (scheme.getBudget() != null) {
+            if (scheme.getBudget().signum() < 0) {
+                invalidConfiguration("Scheme budget must be zero or greater");
+            }
+            if (scheme.getBudget().stripTrailingZeros().scale() > 2) {
+                invalidConfiguration("Scheme budget supports up to two decimal places");
+            }
+        }
+        if (scheme.getMinimumGrantAmount() != null) {
+            if (scheme.getMinimumGrantAmount().signum() < 0) {
+                invalidConfiguration("Minimum grant amount must be zero or greater");
+            }
+            if (scheme.getMinimumGrantAmount().stripTrailingZeros().scale() > 2) {
+                invalidConfiguration("Minimum grant amount supports up to two decimal places");
+            }
+        }
+        if (scheme.getMaximumGrantAmount() != null) {
+            if (scheme.getMaximumGrantAmount().signum() < 0) {
+                invalidConfiguration("Maximum grant amount must be zero or greater");
+            }
+            if (scheme.getMaximumGrantAmount().stripTrailingZeros().scale() > 2) {
+                invalidConfiguration("Maximum grant amount supports up to two decimal places");
+            }
+        }
+        if (scheme.getMinimumGrantAmount() != null && scheme.getMaximumGrantAmount() != null) {
+            if (scheme.getMaximumGrantAmount().compareTo(scheme.getMinimumGrantAmount()) < 0) {
+                invalidConfiguration("Maximum grant amount must be greater than or equal to minimum grant amount");
+            }
+        }
+        if (scheme.getApplicationStartDate() != null && scheme.getApplicationEndDate() != null) {
+            if (scheme.getApplicationStartDate().isAfter(scheme.getApplicationEndDate())) {
+                invalidConfiguration("Application start date must not be after application end date");
+            }
+        }
+        Set<String> normalizedDocs = new LinkedHashSet<>();
+        Set<String> docKeys = new HashSet<>();
+        if (scheme.getRequiredDocuments() != null) {
+            for (String doc : scheme.getRequiredDocuments()) {
+                if (doc != null && !doc.isBlank()) {
+                    String trimmed = doc.trim();
+                    if (trimmed.length() > 100) {
+                        invalidConfiguration("Required document name must be at most 100 characters");
+                    }
+                    if (docKeys.add(trimmed.toLowerCase(Locale.ROOT))) {
+                        normalizedDocs.add(trimmed);
+                    }
+                }
+            }
+        }
+        scheme.setRequiredDocuments(normalizedDocs);
+
         if (scheme.getMinimumAge() == null || scheme.getMinimumAge() < 0
                 || scheme.getMaximumAge() == null || scheme.getMaximumAge() < 0
                 || scheme.getMaximumAge() < scheme.getMinimumAge()) {

@@ -411,3 +411,108 @@
     flex-direction: column;
   }
 }
+
+.scheme-management__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  background: var(--color-surface-low);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+}
+
+.scheme-management__filter-input {
+  flex: 1 1 200px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 6px;
+  background: var(--color-surface-lowest);
+  color: var(--color-on-surface);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.scheme-management__filter-select {
+  padding: 8px 12px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 6px;
+  background: var(--color-surface-lowest);
+  color: var(--color-on-surface);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.scheme-management__button--success {
+  background: #10b981;
+  color: #fff;
+  border: none;
+}
+
+.scheme-management__button--success:hover {
+  background: #059669;
+}
+
+.scheme-management__button--warning {
+  background: #f59e0b;
+  color: #fff;
+  border: none;
+}
+
+.scheme-management__button--warning:hover {
+  background: #d97706;
+}
+
+.scheme-management__modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 20px;
+}
+
+.scheme-management__modal-dialog {
+  background: var(--color-surface-lowest);
+  color: var(--color-on-surface);
+  border-radius: 12px;
+  max-width: 900px;
+  width: 100%;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+}
+
+.scheme-management__modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-low);
+}
+
+.scheme-management__modal-header h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.scheme-management__modal-body {
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.scheme-management__modal-footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-low);
+  display: flex;
+  justify-content: flex-end;
+}
+

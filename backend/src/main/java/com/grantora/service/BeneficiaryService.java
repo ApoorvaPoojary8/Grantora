@@ -59,13 +59,58 @@ public class BeneficiaryService {
                 beneficiary.getAddress(),
                 beneficiary.getState(),
                 beneficiary.getDistrict(),
-                beneficiary.getCategory()
+                beneficiary.getCategory(),
+                user.getActive(),
+                user.getCreatedAt()
         );
     }
 
     public List<BeneficiaryResponse> getAllBeneficiaries() {
-        return beneficiaryRepository.findAll()
-                .stream()
+        return getAllBeneficiaries(null, null, null, null, null);
+    }
+
+    public List<BeneficiaryResponse> getAllBeneficiaries(
+            String search, String status, String category, String state, String district) {
+        List<Beneficiary> all = beneficiaryRepository.findAll();
+        return all.stream()
+                .filter(b -> {
+                    User u = b.getUser();
+                    if (status != null && !status.isBlank()) {
+                        boolean wantActive = "ACTIVE".equalsIgnoreCase(status.trim()) || "TRUE".equalsIgnoreCase(status.trim());
+                        boolean wantInactive = "INACTIVE".equalsIgnoreCase(status.trim()) || "FALSE".equalsIgnoreCase(status.trim());
+                        boolean isActive = Boolean.TRUE.equals(u.getActive());
+                        if (wantActive && !isActive) return false;
+                        if (wantInactive && isActive) return false;
+                    }
+                    if (category != null && !category.isBlank()) {
+                        if (b.getCategory() == null || !b.getCategory().trim().equalsIgnoreCase(category.trim())) {
+                            return false;
+                        }
+                    }
+                    if (state != null && !state.isBlank()) {
+                        if (b.getState() == null || !b.getState().trim().equalsIgnoreCase(state.trim())) {
+                            return false;
+                        }
+                    }
+                    if (district != null && !district.isBlank()) {
+                        if (b.getDistrict() == null || !b.getDistrict().trim().equalsIgnoreCase(district.trim())) {
+                            return false;
+                        }
+                    }
+                    if (search != null && !search.isBlank()) {
+                        String query = search.trim().toLowerCase(java.util.Locale.ROOT);
+                        boolean matchName = u.getFullName() != null && u.getFullName().toLowerCase(java.util.Locale.ROOT).contains(query);
+                        boolean matchEmail = u.getEmail() != null && u.getEmail().toLowerCase(java.util.Locale.ROOT).contains(query);
+                        boolean matchPhone = u.getPhone() != null && u.getPhone().toLowerCase(java.util.Locale.ROOT).contains(query);
+                        boolean matchDist = b.getDistrict() != null && b.getDistrict().toLowerCase(java.util.Locale.ROOT).contains(query);
+                        boolean matchState = b.getState() != null && b.getState().toLowerCase(java.util.Locale.ROOT).contains(query);
+                        boolean matchCat = b.getCategory() != null && b.getCategory().toLowerCase(java.util.Locale.ROOT).contains(query);
+                        if (!matchName && !matchEmail && !matchPhone && !matchDist && !matchState && !matchCat) {
+                            return false;
+                        }
+                    }
+                    return true;
+                })
                 .map(this::toResponse)
                 .toList();
     }
@@ -85,7 +130,9 @@ public class BeneficiaryService {
                         null,
                         null,
                         null,
-                        null));
+                        null,
+                        user.getActive(),
+                        user.getCreatedAt()));
     }
 
     public BeneficiaryResponse createMyProfile(
@@ -148,6 +195,18 @@ public class BeneficiaryService {
         Beneficiary beneficiary = beneficiaryRepository.findById(id)
                 .orElseThrow(() ->
                         new RuntimeException("Beneficiary not found: " + id));
+
+        return toResponse(beneficiary);
+    }
+
+    public BeneficiaryResponse updateBeneficiaryStatus(Long id, boolean active) {
+        Beneficiary beneficiary = beneficiaryRepository.findById(id)
+                .orElseThrow(() ->
+                        new RuntimeException("Beneficiary not found: " + id));
+
+        User user = beneficiary.getUser();
+        user.setActive(active);
+        userRepository.save(user);
 
         return toResponse(beneficiary);
     }

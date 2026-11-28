@@ -26,6 +26,15 @@ public class Scheme {
     @Column(length = 150)
     private String department;
 
+    @Column(name = "scheme_category", length = 100)
+    private String schemeCategory;
+
+    @Column(name = "budget", precision = 14, scale = 2)
+    private BigDecimal budget;
+
+    @Column(name = "minimum_grant_amount", precision = 12, scale = 2)
+    private BigDecimal minimumGrantAmount;
+
     @Column(name = "minimum_age")
     private Integer minimumAge;
 
@@ -46,6 +55,12 @@ public class Scheme {
             joinColumns = @JoinColumn(name = "scheme_id"))
     @Column(name = "category", nullable = false, length = 50)
     private Set<String> eligibleCategories = new LinkedHashSet<>();
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "scheme_required_documents",
+            joinColumns = @JoinColumn(name = "scheme_id"))
+    @Column(name = "document_name", nullable = false, length = 100)
+    private Set<String> requiredDocuments = new LinkedHashSet<>();
 
     @OneToMany(mappedBy = "scheme", cascade = CascadeType.ALL,
             orphanRemoval = true, fetch = FetchType.EAGER)
@@ -71,6 +86,10 @@ public class Scheme {
         return id;
     }
 
+    public void setId(Long id) {
+        this.id = id;
+    }
+
     public String getSchemeName() {
         return schemeName;
     }
@@ -93,6 +112,30 @@ public class Scheme {
 
     public void setDepartment(String department) {
         this.department = department;
+    }
+
+    public String getSchemeCategory() {
+        return schemeCategory;
+    }
+
+    public void setSchemeCategory(String schemeCategory) {
+        this.schemeCategory = schemeCategory;
+    }
+
+    public BigDecimal getBudget() {
+        return budget;
+    }
+
+    public void setBudget(BigDecimal budget) {
+        this.budget = budget;
+    }
+
+    public BigDecimal getMinimumGrantAmount() {
+        return minimumGrantAmount;
+    }
+
+    public void setMinimumGrantAmount(BigDecimal minimumGrantAmount) {
+        this.minimumGrantAmount = minimumGrantAmount;
     }
 
     public Integer getMinimumAge() {
@@ -147,6 +190,21 @@ public class Scheme {
         }
         if (eligibleCategories != null) {
             this.eligibleCategories.addAll(eligibleCategories);
+        }
+    }
+
+    public Set<String> getRequiredDocuments() {
+        return requiredDocuments;
+    }
+
+    public void setRequiredDocuments(Set<String> requiredDocuments) {
+        if (this.requiredDocuments == null) {
+            this.requiredDocuments = new LinkedHashSet<>();
+        } else {
+            this.requiredDocuments.clear();
+        }
+        if (requiredDocuments != null) {
+            this.requiredDocuments.addAll(requiredDocuments);
         }
     }
 

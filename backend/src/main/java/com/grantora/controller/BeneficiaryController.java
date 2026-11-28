@@ -3,7 +3,9 @@ package com.grantora.controller;
 
 import com.grantora.dto.BeneficiaryRequest;
 import com.grantora.dto.BeneficiaryResponse;
+import com.grantora.dto.GrantApplicationResponse;
 import com.grantora.service.BeneficiaryService;
+import com.grantora.service.GrantApplicationService;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,9 +20,13 @@ import java.util.List;
 public class BeneficiaryController {
 
     private final BeneficiaryService beneficiaryService;
+    private final GrantApplicationService grantApplicationService;
 
-    public BeneficiaryController(BeneficiaryService beneficiaryService) {
+    public BeneficiaryController(
+            BeneficiaryService beneficiaryService,
+            GrantApplicationService grantApplicationService) {
         this.beneficiaryService = beneficiaryService;
+        this.grantApplicationService = grantApplicationService;
     }
 
     private boolean isAdmin(Authentication authentication) {
@@ -36,15 +42,20 @@ public class BeneficiaryController {
         }
     }
 
-    // Admin: view all beneficiaries
+    // Admin: view all beneficiaries with search and filters
     @GetMapping
     public ResponseEntity<List<BeneficiaryResponse>> getAllBeneficiaries(
-            Authentication authentication) {
+            Authentication authentication,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String state,
+            @RequestParam(required = false) String district) {
 
         requireAdmin(authentication);
 
         return ResponseEntity.ok(
-                beneficiaryService.getAllBeneficiaries());
+                beneficiaryService.getAllBeneficiaries(search, status, category, state, district));
     }
 
     // Beneficiary: view own profile
@@ -90,6 +101,41 @@ public class BeneficiaryController {
 
         return ResponseEntity.ok(
                 beneficiaryService.getBeneficiaryById(id));
+    }
+
+    public record BeneficiaryStatusUpdateRequest(Boolean active) {}
+
+    // Admin: update beneficiary active/inactive status
+    @PatchMapping("/{id}/status")
+    public ResponseEntity<BeneficiaryResponse> updateBeneficiaryStatus(
+            @PathVariable Long id,
+            @RequestBody BeneficiaryStatusUpdateRequest request,
+            Authentication authentication) {
+
+        requireAdmin(authentication);
+
+        if (request == null || request.active() == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "active status must be specified");
+        }
+
+        return ResponseEntity.ok(
+                beneficiaryService.updateBeneficiaryStatus(id, request.active()));
+    }
+
+    // Admin: view all applications submitted by a beneficiary
+    @GetMapping("/{id}/applications")
+    public ResponseEntity<List<GrantApplicationResponse>> getBeneficiaryApplications(
+            @PathVariable Long id,
+            Authentication authentication) {
+
+        requireAdmin(authentication);
+
+        // Verify beneficiary exists
+        beneficiaryService.getBeneficiaryById(id);
+
+        return ResponseEntity.ok(
+                grantApplicationService.getApplicationsByBeneficiary(id));
     }
 
     // Admin: delete beneficiary by ID

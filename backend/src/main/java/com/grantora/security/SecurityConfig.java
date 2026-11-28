@@ -89,11 +89,20 @@ public class SecurityConfig {
                     .hasAnyRole("ADMIN", "OFFICER", "BENEFICIARY")
                 .requestMatchers("/api/applications/**").hasRole("ADMIN")
 
+                .requestMatchers(HttpMethod.GET, "/api/schemes/*/applications").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/schemes/**")
                     .authenticated()
 
                 .requestMatchers("/api/schemes/**").hasRole("ADMIN")
 
+                .requestMatchers(HttpMethod.GET, "/api/beneficiaries/*/applications").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.PATCH, "/api/beneficiaries/*/status").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.DELETE, "/api/beneficiaries/*").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.GET, "/api/beneficiaries").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.GET, "/api/beneficiaries/me").hasRole("BENEFICIARY")
+                .requestMatchers(HttpMethod.PUT, "/api/beneficiaries/me").hasRole("BENEFICIARY")
+                .requestMatchers(HttpMethod.POST, "/api/beneficiaries").hasRole("BENEFICIARY")
+                .requestMatchers(HttpMethod.GET, "/api/beneficiaries/*").hasRole("ADMIN")
                 .requestMatchers("/api/beneficiaries/**").authenticated()
 
                 .requestMatchers("/api/verification/**").hasRole("ADMIN")
