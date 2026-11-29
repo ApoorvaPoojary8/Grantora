@@ -29,8 +29,60 @@ public record GrantApplicationResponse(
         List<ApplicationDocumentResponse> documents,
         BeneficiaryVerificationDetails beneficiaryDetails,
         BigDecimal eligibilityThreshold,
-        boolean stateApprovalRequired
+        boolean stateApprovalRequired,
+        List<MandatoryRuleResponse> mandatoryRuleResponses
 ) {
+    public GrantApplicationResponse(
+            Long id,
+            String referenceNumber,
+            Long beneficiaryId,
+            String beneficiaryName,
+            Long schemeId,
+            String schemeName,
+            String applicationDetails,
+            BigDecimal requestedAmount,
+            GrantApplicationStatus status,
+            LocalDateTime submittedAt,
+            EligibilityEvaluationResult eligibilityEvaluation,
+            String workflowStage,
+            Long assignedOfficerId,
+            String assignedOfficerName,
+            String routingPriority,
+            boolean escalated,
+            List<VerificationHistoryResponse> verificationHistory,
+            List<GrantApplicationStatusHistoryResponse> statusHistory,
+            boolean withdrawalAllowed,
+            List<ApplicationDocumentResponse> documents,
+            BeneficiaryVerificationDetails beneficiaryDetails,
+            BigDecimal eligibilityThreshold,
+            boolean stateApprovalRequired) {
+        this(
+                id,
+                referenceNumber,
+                beneficiaryId,
+                beneficiaryName,
+                schemeId,
+                schemeName,
+                applicationDetails,
+                requestedAmount,
+                status,
+                submittedAt,
+                eligibilityEvaluation,
+                workflowStage,
+                assignedOfficerId,
+                assignedOfficerName,
+                routingPriority,
+                escalated,
+                verificationHistory,
+                statusHistory,
+                withdrawalAllowed,
+                documents,
+                beneficiaryDetails,
+                eligibilityThreshold,
+                stateApprovalRequired,
+                List.of());
+    }
+
     public GrantApplicationResponse(
             Long id,
             Long beneficiaryId,
@@ -77,6 +129,7 @@ public record GrantApplicationResponse(
                 documents,
                 beneficiaryDetails,
                 eligibilityThreshold,
-                stateApprovalRequired);
+                stateApprovalRequired,
+                List.of());
     }
 }

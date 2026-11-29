@@ -1,5 +1,6 @@
 package com.grantora.service;
 
+import com.grantora.dto.MandatoryEligibilityRule;
 import com.grantora.entity.Scheme;
 import com.grantora.entity.SchemeEligibilityQuestion;
 import com.grantora.repository.SchemeRepository;
@@ -8,15 +9,22 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 
 @Service
 public class SchemeService {
+
+    private static final Set<String> VALID_QUESTION_TYPES = Set.of(
+            "YES_NO", "MULTIPLE_CHOICE", "MULTI_SELECT", "NUMERIC_RANGE", "SCALE");
+    private static final Set<String> VALID_MANDATORY_RULE_TYPES = Set.of(
+            "BOOLEAN", "SELECT", "NUMBER_MAX", "NUMBER_MIN", "NUMBER_RANGE", "TEXT_MATCH");
 
     private final SchemeRepository schemeRepository;
 
@@ -91,7 +99,12 @@ public class SchemeService {
         existing.setMaximumAnnualIncome(updatedScheme.getMaximumAnnualIncome());
         existing.setMaximumGrantAmount(updatedScheme.getMaximumGrantAmount());
         existing.setEligibilityThreshold(updatedScheme.getEligibilityThreshold());
+        existing.setTotalScore(updatedScheme.getTotalScore());
+        existing.setMinimumEligibilityScore(updatedScheme.getMinimumEligibilityScore());
         existing.setEligibleCategories(updatedScheme.getEligibleCategories());
+        existing.setEligibleStates(updatedScheme.getEligibleStates());
+        existing.setEligibleDistricts(updatedScheme.getEligibleDistricts());
+        existing.setMandatoryRules(updatedScheme.getMandatoryRules());
         existing.setRequiredDocuments(updatedScheme.getRequiredDocuments());
         replaceQuestions(existing, updatedScheme.getEligibilityQuestions());
         existing.setApplicationStartDate(updatedScheme.getApplicationStartDate());
@@ -126,13 +139,16 @@ public class SchemeService {
             question.setQuestionText(incoming.getQuestionText().trim());
             question.setQuestionType(
                     incoming.getQuestionType().trim().toUpperCase(Locale.ROOT));
+            question.setWeight(incoming.getWeight());
             question.setRequired(incoming.isRequired());
             question.setAnswerOptions(incoming.getAnswerOptions().stream()
                     .map(option -> new SchemeEligibilityQuestion.AnswerOption(
                             option.value().trim(),
                             option.label().trim(),
                             option.points(),
-                            option.meetsEligibilityCondition()))
+                            option.meetsEligibilityCondition(),
+                            option.minValue(),
+                            option.maxValue()))
                     .toList());
             replacements.add(question);
         }
@@ -181,64 +197,40 @@ public class SchemeService {
                 invalidConfiguration("Application start date must not be after application end date");
             }
         }
-        Set<String> normalizedDocs = new LinkedHashSet<>();
-        Set<String> docKeys = new HashSet<>();
-        if (scheme.getRequiredDocuments() != null) {
-            for (String doc : scheme.getRequiredDocuments()) {
-                if (doc != null && !doc.isBlank()) {
-                    String trimmed = doc.trim();
-                    if (trimmed.length() > 100) {
-                        invalidConfiguration("Required document name must be at most 100 characters");
-                    }
-                    if (docKeys.add(trimmed.toLowerCase(Locale.ROOT))) {
-                        normalizedDocs.add(trimmed);
-                    }
-                }
-            }
-        }
-        scheme.setRequiredDocuments(normalizedDocs);
 
-        if (scheme.getMinimumAge() == null || scheme.getMinimumAge() < 0
-                || scheme.getMaximumAge() == null || scheme.getMaximumAge() < 0
-                || scheme.getMaximumAge() < scheme.getMinimumAge()) {
+        // Level 3: Required documents
+        scheme.setRequiredDocuments(normalizeStringSet(scheme.getRequiredDocuments(), 100, "Required document name"));
+
+        // Level 1: Configurable Mandatory Eligibility Rules (no hardcoded universal rules)
+        if (scheme.getMinimumAge() != null && scheme.getMinimumAge() < 0) {
+            invalidConfiguration("Minimum age must be zero or greater");
+        }
+        if (scheme.getMaximumAge() != null && scheme.getMaximumAge() < 0) {
+            invalidConfiguration("Maximum age must be zero or greater");
+        }
+        if (scheme.getMinimumAge() != null && scheme.getMaximumAge() != null
+                && scheme.getMaximumAge() < scheme.getMinimumAge()) {
             invalidConfiguration("Minimum and maximum ages must be valid and ordered");
         }
-        if (scheme.getMaximumAnnualIncome() == null
-                || scheme.getMaximumAnnualIncome().signum() < 0) {
-            invalidConfiguration("Maximum annual income must be zero or greater");
-        }
-        if (scheme.getEligibleCategories() == null
-                || scheme.getEligibleCategories().isEmpty()) {
-            invalidConfiguration("At least one eligible beneficiary category is required");
-        }
-        Set<String> normalizedCategories = new LinkedHashSet<>();
-        Set<String> categoryKeys = new HashSet<>();
-        for (String category : scheme.getEligibleCategories()) {
-            if (category == null || category.isBlank() || category.trim().length() > 50) {
-                invalidConfiguration("Eligible categories must be non-empty and at most 50 characters");
+        if (scheme.getMaximumAnnualIncome() != null) {
+            if (scheme.getMaximumAnnualIncome().signum() < 0) {
+                invalidConfiguration("Maximum annual income must be zero or greater");
             }
-            String normalized = category.trim();
-            if (!categoryKeys.add(normalized.toLowerCase(Locale.ROOT))) {
-                invalidConfiguration("Eligible categories must be unique");
+            if (scheme.getMaximumAnnualIncome().stripTrailingZeros().scale() > 2
+                    || scheme.getMaximumAnnualIncome().precision()
+                            - scheme.getMaximumAnnualIncome().scale() > 10) {
+                invalidConfiguration("Maximum annual income supports up to two decimal places");
             }
-            normalizedCategories.add(normalized);
         }
-        scheme.setEligibleCategories(normalizedCategories);
-        if (scheme.getEligibilityThreshold() == null
-                || scheme.getEligibilityThreshold().compareTo(BigDecimal.ZERO) < 0
-                || scheme.getEligibilityThreshold().compareTo(BigDecimal.valueOf(100)) > 0
-                || scheme.getEligibilityThreshold().stripTrailingZeros().scale() > 2) {
-            invalidConfiguration("Eligibility threshold must be between 0 and 100");
-        }
-        if (scheme.getMaximumAnnualIncome() != null
-                && (scheme.getMaximumAnnualIncome().stripTrailingZeros().scale() > 2
-                || scheme.getMaximumAnnualIncome().precision()
-                        - scheme.getMaximumAnnualIncome().scale() > 10)) {
-            invalidConfiguration("Maximum annual income supports up to two decimal places");
-        }
+        scheme.setEligibleCategories(normalizeStringSet(scheme.getEligibleCategories(), 50, "Eligible category"));
+        scheme.setEligibleStates(normalizeStringSet(scheme.getEligibleStates(), 100, "Eligible state"));
+        scheme.setEligibleDistricts(normalizeStringSet(scheme.getEligibleDistricts(), 100, "Eligible district"));
+        scheme.setMandatoryRules(validateAndNormalizeMandatoryRules(scheme.getMandatoryRules()));
+
+        // Level 2: Configurable Weighted Questionnaire
         if (scheme.getEligibilityQuestions() == null
-                || scheme.getEligibilityQuestions().size() != 5) {
-            invalidConfiguration("Exactly five custom eligibility questions are required");
+                || scheme.getEligibilityQuestions().isEmpty()) {
+            invalidConfiguration("At least one weighted questionnaire question is required");
         }
 
         BigDecimal maximumPoints = BigDecimal.ZERO;
@@ -251,17 +243,29 @@ public class SchemeService {
             String type = question.getQuestionType() == null
                     ? ""
                     : question.getQuestionType().trim().toUpperCase(Locale.ROOT);
-            List<SchemeEligibilityQuestion.AnswerOption> options =
-                    question.getAnswerOptions();
-            if (!type.equals("YES_NO") && !type.equals("MULTIPLE_CHOICE")) {
-                invalidConfiguration("Question type must be YES_NO or MULTIPLE_CHOICE");
+            if (!VALID_QUESTION_TYPES.contains(type)) {
+                invalidConfiguration("Unsupported question type: " + question.getQuestionType());
             }
-            if (options == null || options.size() < 2) {
-                invalidConfiguration("Each eligibility question needs at least two options");
+            if (question.getWeight() != null) {
+                if (question.getWeight().signum() < 0
+                        || question.getWeight().stripTrailingZeros().scale() > 2) {
+                    invalidConfiguration("Question weight must be zero or greater with up to two decimal places");
+                }
+            }
+
+            List<SchemeEligibilityQuestion.AnswerOption> options = question.getAnswerOptions();
+            if ("NUMERIC_RANGE".equals(type)) {
+                if (options == null || options.isEmpty()) {
+                    invalidConfiguration("NUMERIC_RANGE questions need at least one scoring band");
+                }
+            } else {
+                if (options == null || options.size() < 2) {
+                    invalidConfiguration("Each eligibility question needs at least two options");
+                }
             }
 
             Set<String> optionValues = new HashSet<>();
-            BigDecimal questionMaximum = BigDecimal.ZERO;
+            BigDecimal computedMax = BigDecimal.ZERO;
             for (SchemeEligibilityQuestion.AnswerOption option : options) {
                 if (option == null || option.value() == null || option.value().isBlank()
                         || option.value().length() > 100
@@ -276,19 +280,178 @@ public class SchemeService {
                 if (!optionValues.add(option.value().trim().toLowerCase(Locale.ROOT))) {
                     invalidConfiguration("Answer option values must be unique per question");
                 }
-                questionMaximum = questionMaximum.max(option.points());
+                if ("NUMERIC_RANGE".equals(type)) {
+                    if (option.minValue() == null && option.maxValue() == null) {
+                        invalidConfiguration("NUMERIC_RANGE bands must define a minimum or maximum value");
+                    }
+                    if (option.minValue() != null && option.maxValue() != null
+                            && option.maxValue().compareTo(option.minValue()) < 0) {
+                        invalidConfiguration("NUMERIC_RANGE maximum value must be greater than or equal to minimum value");
+                    }
+                }
+                if (question.getWeight() != null && option.points().compareTo(question.getWeight()) > 0) {
+                    invalidConfiguration("Option points cannot exceed the question's configured weight");
+                }
+                if ("MULTI_SELECT".equals(type)) {
+                    computedMax = computedMax.add(option.points());
+                } else {
+                    computedMax = computedMax.max(option.points());
+                }
             }
-            if (type.equals("YES_NO")
+            if ("YES_NO".equals(type)
                     && (options.size() != 2
                     || !optionValues.contains("yes")
                     || !optionValues.contains("no"))) {
                 invalidConfiguration("YES_NO questions must have YES and NO answer values");
             }
-            maximumPoints = maximumPoints.add(questionMaximum);
+            BigDecimal questionMax = question.getWeight() != null ? question.getWeight() : computedMax;
+            if ("MULTI_SELECT".equals(type) && question.getWeight() != null && computedMax.compareTo(question.getWeight()) > 0) {
+                // Multi-select caps earned points at weight during evaluation; weight remains the question max
+                questionMax = question.getWeight();
+            }
+            maximumPoints = maximumPoints.add(questionMax);
         }
+
         if (maximumPoints.signum() <= 0) {
-            invalidConfiguration("Custom question options must offer a positive score");
+            invalidConfiguration("Questionnaire options must offer a positive total score");
         }
+
+        if (scheme.getTotalScore() != null) {
+            if (scheme.getTotalScore().signum() <= 0
+                    || scheme.getTotalScore().stripTrailingZeros().scale() > 2) {
+                invalidConfiguration("Configured total score must be greater than zero");
+            }
+            if (maximumPoints.compareTo(scheme.getTotalScore()) != 0) {
+                invalidConfiguration(
+                        "Sum of question weights/maximum scores (" + maximumPoints.stripTrailingZeros().toPlainString()
+                                + ") must equal the configured total score ("
+                                + scheme.getTotalScore().stripTrailingZeros().toPlainString() + ")");
+            }
+        } else {
+            scheme.setTotalScore(maximumPoints);
+        }
+
+        BigDecimal effectiveTotalScore = scheme.getTotalScore();
+        if (scheme.getMinimumEligibilityScore() != null) {
+            if (scheme.getMinimumEligibilityScore().signum() < 0
+                    || scheme.getMinimumEligibilityScore().stripTrailingZeros().scale() > 2
+                    || scheme.getMinimumEligibilityScore().compareTo(effectiveTotalScore) > 0) {
+                invalidConfiguration("Minimum eligibility score must be between 0 and the configured total score");
+            }
+            BigDecimal computedPct = scheme.getMinimumEligibilityScore()
+                    .multiply(BigDecimal.valueOf(100))
+                    .divide(effectiveTotalScore, 2, RoundingMode.HALF_UP);
+            scheme.setEligibilityThreshold(computedPct);
+        } else {
+            if (scheme.getEligibilityThreshold() == null
+                    || scheme.getEligibilityThreshold().compareTo(BigDecimal.ZERO) < 0
+                    || scheme.getEligibilityThreshold().compareTo(BigDecimal.valueOf(100)) > 0
+                    || scheme.getEligibilityThreshold().stripTrailingZeros().scale() > 2) {
+                invalidConfiguration("Eligibility threshold must be between 0 and 100");
+            }
+            scheme.setMinimumEligibilityScore(
+                    effectiveTotalScore.multiply(scheme.getEligibilityThreshold())
+                            .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP));
+        }
+    }
+
+    private Set<String> normalizeStringSet(Set<String> values, int maxLength, String fieldLabel) {
+        Set<String> normalized = new LinkedHashSet<>();
+        Set<String> seenKeys = new HashSet<>();
+        if (values == null) {
+            return normalized;
+        }
+        for (String item : values) {
+            if (item == null || item.isBlank()) continue;
+            String trimmed = item.trim();
+            if (trimmed.length() > maxLength) {
+                invalidConfiguration(fieldLabel + " must be at most " + maxLength + " characters");
+            }
+            if (seenKeys.add(trimmed.toLowerCase(Locale.ROOT))) {
+                normalized.add(trimmed);
+            }
+        }
+        return normalized;
+    }
+
+    private List<MandatoryEligibilityRule> validateAndNormalizeMandatoryRules(List<MandatoryEligibilityRule> rules) {
+        if (rules == null || rules.isEmpty()) {
+            return List.of();
+        }
+        List<MandatoryEligibilityRule> normalized = new ArrayList<>();
+        Set<String> keys = new HashSet<>();
+        int index = 1;
+        for (MandatoryEligibilityRule rule : rules) {
+            if (rule == null || rule.ruleName() == null || rule.ruleName().isBlank()) {
+                invalidConfiguration("Each scheme-specific mandatory rule needs a rule name");
+            }
+            String ruleName = rule.ruleName().trim();
+            if (ruleName.length() > 150) {
+                invalidConfiguration("Mandatory rule name must be at most 150 characters");
+            }
+            String type = rule.ruleType() == null
+                    ? "BOOLEAN"
+                    : rule.ruleType().trim().toUpperCase(Locale.ROOT);
+            if (!VALID_MANDATORY_RULE_TYPES.contains(type)) {
+                invalidConfiguration("Unsupported mandatory rule type: " + rule.ruleType());
+            }
+            String rawKey = (rule.ruleKey() != null && !rule.ruleKey().isBlank())
+                    ? rule.ruleKey().trim()
+                    : ruleName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
+            if (rawKey.isBlank()) {
+                rawKey = "rule_" + index;
+            }
+            if (!keys.add(rawKey.toLowerCase(Locale.ROOT))) {
+                invalidConfiguration("Mandatory rule keys must be unique per scheme");
+            }
+
+            if ("NUMBER_MAX".equals(type) && rule.maxValue() == null) {
+                invalidConfiguration("NUMBER_MAX mandatory rule \"" + ruleName + "\" requires a maximum value");
+            }
+            if ("NUMBER_MIN".equals(type) && rule.minValue() == null) {
+                invalidConfiguration("NUMBER_MIN mandatory rule \"" + ruleName + "\" requires a minimum value");
+            }
+            if ("NUMBER_RANGE".equals(type)) {
+                if (rule.minValue() == null && rule.maxValue() == null) {
+                    invalidConfiguration("NUMBER_RANGE mandatory rule \"" + ruleName + "\" requires min or max value");
+                }
+                if (rule.minValue() != null && rule.maxValue() != null
+                        && rule.maxValue().compareTo(rule.minValue()) < 0) {
+                    invalidConfiguration("NUMBER_RANGE mandatory rule \"" + ruleName + "\" has max < min");
+                }
+            }
+            List<String> normalizedOptions = rule.options() == null
+                    ? List.of()
+                    : rule.options().stream()
+                            .filter(Objects::nonNull)
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .distinct()
+                            .toList();
+            if ("SELECT".equals(type) && normalizedOptions.isEmpty()
+                    && (rule.expectedValue() == null || rule.expectedValue().isBlank())) {
+                invalidConfiguration("SELECT mandatory rule \"" + ruleName + "\" requires options or an expected value");
+            }
+
+            String expectedValue = rule.expectedValue() == null ? null : rule.expectedValue().trim();
+            if ("BOOLEAN".equals(type) && (expectedValue == null || expectedValue.isBlank())) {
+                expectedValue = "YES";
+            }
+
+            normalized.add(new MandatoryEligibilityRule(
+                    rawKey,
+                    ruleName,
+                    rule.description() == null ? null : rule.description().trim(),
+                    type,
+                    expectedValue,
+                    rule.minValue(),
+                    rule.maxValue(),
+                    normalizedOptions,
+                    rule.failureReason() == null ? null : rule.failureReason().trim(),
+                    rule.required()));
+            index++;
+        }
+        return normalized;
     }
 
     private void invalidConfiguration(String message) {

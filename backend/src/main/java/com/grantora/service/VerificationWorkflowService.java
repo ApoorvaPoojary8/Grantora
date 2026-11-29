@@ -58,8 +58,19 @@ public class VerificationWorkflowService {
     }
 
     public GrantApplication submit(GrantApplication application, String email) {
+        if (application.getEligibilityEvaluation() != null) {
+            String evalStatus = application.getEligibilityEvaluation().eligibilityStatus();
+            if (!"READY_FOR_VERIFICATION".equals(evalStatus)
+                    && !"ELIGIBLE".equals(evalStatus)) {
+                throw new ResponseStatusException(
+                        HttpStatus.UNPROCESSABLE_ENTITY,
+                        "Only applications satisfying all three eligibility levels can enter verification routing.");
+            }
+        }
         User beneficiary = getUser(email);
-        if (application.getStatus() == GrantApplicationStatus.DRAFT) {
+        if (application.getStatus() == GrantApplicationStatus.DRAFT
+                || application.getStatus() == GrantApplicationStatus.DOCUMENTS_PENDING
+                || application.getStatus() == GrantApplicationStatus.READY_FOR_VERIFICATION) {
             GrantApplicationStatus previousStatus = application.getStatus();
             VerificationRoutingRule rule = matchingRule(application);
             application.setWorkflowStage(VerificationStage.FIELD);

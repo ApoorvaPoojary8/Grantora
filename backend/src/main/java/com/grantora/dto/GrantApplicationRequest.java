@@ -14,5 +14,14 @@ public record GrantApplicationRequest(
         @NotBlank @Size(max = 10000) String applicationDetails,
         @NotNull @DecimalMin(value = "0.01") @Digits(integer = 10, fraction = 2)
         BigDecimal requestedAmount,
-        @Size(max = 5) List<EligibilityAnswer> eligibilityAnswers
-) {}
+        List<EligibilityAnswer> eligibilityAnswers,
+        List<MandatoryRuleResponse> mandatoryRuleResponses
+) {
+    public GrantApplicationRequest(
+            Long schemeId,
+            String applicationDetails,
+            BigDecimal requestedAmount,
+            List<EligibilityAnswer> eligibilityAnswers) {
+        this(schemeId, applicationDetails, requestedAmount, eligibilityAnswers, null);
+    }
+}

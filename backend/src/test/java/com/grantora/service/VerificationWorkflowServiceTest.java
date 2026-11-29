@@ -1,5 +1,6 @@
 package com.grantora.service;
 
+import com.grantora.dto.EligibilityEvaluationResult;
 import com.grantora.dto.VerificationDecisionRequest;
 import com.grantora.entity.*;
 import com.grantora.repository.ApplicationDocumentRepository;
@@ -298,6 +299,21 @@ class VerificationWorkflowServiceTest {
 
         assertEquals(403, exception.getStatusCode().value());
         verify(historyRepository, never()).save(any(ApplicationVerification.class));
+    }
+
+    @Test
+    void verificationRoutingRejectsIneligibleLowScoreAndDocumentsPendingApplications() {
+        application.setStatus(GrantApplicationStatus.DRAFT);
+        for (String blockedStatus : List.of("INELIGIBLE", "NOT_ELIGIBLE_SCORE", "DOCUMENTS_PENDING")) {
+            application.setEligibilityEvaluation(new EligibilityEvaluationResult(
+                    99L, 1L, blockedStatus, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.valueOf(100),
+                    List.of(), List.of(), List.of(), List.of(),
+                    "Blocked", BigDecimal.valueOf(70), java.time.LocalDateTime.now()));
+            ResponseStatusException ex = assertThrows(
+                    ResponseStatusException.class,
+                    () -> workflow.submit(application, "beneficiary@test.local"));
+            assertEquals(422, ex.getStatusCode().value());
+        }
     }
 
     private User user(

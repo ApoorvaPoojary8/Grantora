@@ -2,6 +2,10 @@ package com.grantora.entity;
 
 public enum GrantApplicationStatus {
     DRAFT,
+    INELIGIBLE,
+    NOT_ELIGIBLE_SCORE,
+    DOCUMENTS_PENDING,
+    READY_FOR_VERIFICATION,
     SUBMITTED,
     UNDER_VERIFICATION,
     FIELD_VERIFICATION,
