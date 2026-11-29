@@ -8,6 +8,7 @@ import java.util.List;
 
 public record GrantApplicationResponse(
         Long id,
+        String referenceNumber,
         Long beneficiaryId,
         String beneficiaryName,
         Long schemeId,
@@ -29,4 +30,53 @@ public record GrantApplicationResponse(
         BeneficiaryVerificationDetails beneficiaryDetails,
         BigDecimal eligibilityThreshold,
         boolean stateApprovalRequired
-) {}
+) {
+    public GrantApplicationResponse(
+            Long id,
+            Long beneficiaryId,
+            String beneficiaryName,
+            Long schemeId,
+            String schemeName,
+            String applicationDetails,
+            BigDecimal requestedAmount,
+            GrantApplicationStatus status,
+            LocalDateTime submittedAt,
+            EligibilityEvaluationResult eligibilityEvaluation,
+            String workflowStage,
+            Long assignedOfficerId,
+            String assignedOfficerName,
+            String routingPriority,
+            boolean escalated,
+            List<VerificationHistoryResponse> verificationHistory,
+            List<GrantApplicationStatusHistoryResponse> statusHistory,
+            boolean withdrawalAllowed,
+            List<ApplicationDocumentResponse> documents,
+            BeneficiaryVerificationDetails beneficiaryDetails,
+            BigDecimal eligibilityThreshold,
+            boolean stateApprovalRequired) {
+        this(
+                id,
+                id != null ? ("APP-" + java.time.Year.now().getValue() + "-" + String.format("%06d", id)) : null,
+                beneficiaryId,
+                beneficiaryName,
+                schemeId,
+                schemeName,
+                applicationDetails,
+                requestedAmount,
+                status,
+                submittedAt,
+                eligibilityEvaluation,
+                workflowStage,
+                assignedOfficerId,
+                assignedOfficerName,
+                routingPriority,
+                escalated,
+                verificationHistory,
+                statusHistory,
+                withdrawalAllowed,
+                documents,
+                beneficiaryDetails,
+                eligibilityThreshold,
+                stateApprovalRequired);
+    }
+}

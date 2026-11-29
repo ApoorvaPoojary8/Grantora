@@ -189,11 +189,14 @@ public class GrantApplicationService {
         application.setEligibilityAnswers(answers);
 
         GrantApplication saved = persistApplication(application);
+        if (saved.getReferenceNumber() == null) {
+            saved.setReferenceNumber("APP-" + java.time.Year.now().getValue() + "-" + String.format("%06d", saved.getId()));
+        }
         saved.setEligibilityEvaluation(eligibilityScoringService.evaluate(
-                saved.getId(), scheme, beneficiary, saved.getEligibilityAnswers()));
+                saved.getId(), scheme, beneficiary, saved.getEligibilityAnswers(), List.of()));
         saved = persistApplication(saved);
         recordStatusHistory(saved.getId(), null, saved.getStatus(), "CREATED",
-                getUser(email), "Application draft created.");
+                getUser(email), "Application draft created with reference " + saved.getReferenceNumber() + ".");
         return toResponse(saved);
     }
 
@@ -211,11 +214,13 @@ public class GrantApplicationService {
             validateAnswers(application.getScheme(), request.eligibilityAnswers());
             application.setEligibilityAnswers(request.eligibilityAnswers());
         }
+        List<ApplicationDocumentResponse> docs = documentRepository.findMetadataByApplicationId(application.getId());
         application.setEligibilityEvaluation(eligibilityScoringService.evaluate(
                 application.getId(),
                 application.getScheme(),
                 application.getBeneficiary(),
-                application.getEligibilityAnswers()));
+                application.getEligibilityAnswers(),
+                docs));
 
         GrantApplication saved = persistApplication(application);
         recordStatusHistory(saved.getId(), saved.getStatus(), saved.getStatus(),
@@ -235,17 +240,29 @@ public class GrantApplicationService {
 
         validateForSubmission(application);
         GrantApplicationStatus previousStatus = application.getStatus();
+        List<ApplicationDocumentResponse> docs = documentRepository.findMetadataByApplicationId(application.getId());
         var evaluation = eligibilityScoringService.evaluate(
                 application.getId(),
                 application.getScheme(),
                 application.getBeneficiary(),
-                application.getEligibilityAnswers());
+                application.getEligibilityAnswers(),
+                docs);
         application.setEligibilityEvaluation(evaluation);
-        if (!"ELIGIBLE".equals(evaluation.eligibilityStatus())) {
-            String message = "NEEDS_MORE_INFORMATION".equals(evaluation.eligibilityStatus())
-                    ? "Complete the missing eligibility information before submitting."
-                    : "This application does not meet the mandatory eligibility criteria.";
+        if (!"ELIGIBLE".equals(evaluation.eligibilityStatus())
+                && !"READY_FOR_VERIFICATION".equals(evaluation.eligibilityStatus())) {
+            String message;
+            if ("DOCUMENTS_PENDING".equals(evaluation.eligibilityStatus())) {
+                message = "Upload all required documents before submitting: "
+                        + String.join(", ", evaluation.missingDocuments());
+            } else if ("NEEDS_MORE_INFORMATION".equals(evaluation.eligibilityStatus())) {
+                message = "Complete the missing eligibility information before submitting.";
+            } else {
+                message = "This application does not meet the mandatory eligibility criteria.";
+            }
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, message);
+        }
+        if (application.getReferenceNumber() == null) {
+            application.setReferenceNumber("APP-" + java.time.Year.now().getValue() + "-" + String.format("%06d", application.getId()));
         }
         if (application.getSubmittedAt() == null) {
             application.setSubmittedAt(LocalDateTime.now());
@@ -346,6 +363,11 @@ public class GrantApplicationService {
 
     public ApplicationDocumentResponse addDocument(
             Long applicationId, String email, MultipartFile file) {
+        return addDocument(applicationId, email, file, null);
+    }
+
+    public ApplicationDocumentResponse addDocument(
+            Long applicationId, String email, MultipartFile file, String documentType) {
         GrantApplication application = findApplicationForUpdate(applicationId);
         requireOwner(application, email);
         if (application.getStatus() != GrantApplicationStatus.DRAFT
@@ -376,11 +398,73 @@ public class GrantApplicationService {
             document.setContentType(contentType);
             document.setFileSize(file.getSize());
             document.setContent(file.getBytes());
-            return toDocumentResponse(documentRepository.save(document));
+            if (documentType != null && !documentType.isBlank()) {
+                document.setDocumentType(documentType.trim());
+            }
+            ApplicationDocument saved = documentRepository.save(document);
+
+            // Re-evaluate eligibility with updated documents
+            List<ApplicationDocumentResponse> docs = documentRepository.findMetadataByApplicationId(applicationId);
+            application.setEligibilityEvaluation(eligibilityScoringService.evaluate(
+                    application.getId(),
+                    application.getScheme(),
+                    application.getBeneficiary(),
+                    application.getEligibilityAnswers(),
+                    docs));
+            applicationRepository.save(application);
+
+            return toDocumentResponse(saved);
         } catch (IOException exception) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Unable to read the uploaded document.", exception);
         }
+    }
+
+    public void deleteDocument(Long applicationId, Long documentId, String email) {
+        GrantApplication application = findApplicationForUpdate(applicationId);
+        requireOwner(application, email);
+        requireEditable(application);
+
+        ApplicationDocument document = documentRepository.findByIdAndApplication_Id(documentId, applicationId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Application document not found."));
+
+        documentRepository.delete(document);
+
+        // Re-evaluate eligibility after document deletion
+        List<ApplicationDocumentResponse> docs = documentRepository.findMetadataByApplicationId(applicationId);
+        application.setEligibilityEvaluation(eligibilityScoringService.evaluate(
+                application.getId(),
+                application.getScheme(),
+                application.getBeneficiary(),
+                application.getEligibilityAnswers(),
+                docs));
+        applicationRepository.save(application);
+    }
+
+    @Transactional(readOnly = true)
+    public com.grantora.dto.EligibilityEvaluationResult checkEligibility(
+            String email, com.grantora.dto.EligibilityCheckRequest request) {
+        Beneficiary beneficiary = getBeneficiary(email);
+        Scheme scheme = schemeRepository.findById(request.schemeId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Scheme not found"));
+        List<EligibilityAnswer> answers = request.eligibilityAnswers() == null
+                ? List.of()
+                : request.eligibilityAnswers();
+        validateAnswers(scheme, answers);
+        return eligibilityScoringService.evaluate(
+                null, scheme, beneficiary, answers, List.of());
+    }
+
+    @Transactional(readOnly = true)
+    public GrantApplicationResponse getApplicationByReference(
+            String referenceNumber, String email, boolean admin) {
+        GrantApplication application = applicationRepository.findByReferenceNumber(referenceNumber)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Application not found for reference: " + referenceNumber));
+        authorizeRead(application, email, admin);
+        return toResponse(application);
     }
 
     @Transactional(readOnly = true)
@@ -575,6 +659,7 @@ public class GrantApplicationService {
                         .toList();
         return new GrantApplicationResponse(
                 application.getId(),
+                application.getReferenceNumber(),
                 application.getBeneficiary().getId(),
                 application.getBeneficiary().getUser().getFullName(),
                 application.getScheme().getId(),
@@ -640,7 +725,8 @@ public class GrantApplicationService {
                 document.getContentType(),
                 document.getFileSize(),
                 document.getUploadedBy().getFullName(),
-                document.getUploadedAt());
+                document.getUploadedAt(),
+                document.getDocumentType());
     }
 
     private String validateDocument(MultipartFile file) {

@@ -21,6 +21,9 @@ public class GrantApplication {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "reference_number", length = 50, unique = true)
+    private String referenceNumber;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "beneficiary_id", nullable = false)
     private Beneficiary beneficiary;
@@ -73,6 +76,16 @@ public class GrantApplication {
 
     public Long getId() {
         return id;
+    }
+
+    public String getReferenceNumber() {
+        return referenceNumber != null
+                ? referenceNumber
+                : (id != null ? ("APP-" + java.time.Year.now().getValue() + "-" + String.format("%06d", id)) : null);
+    }
+
+    public void setReferenceNumber(String referenceNumber) {
+        this.referenceNumber = referenceNumber;
     }
 
     public Beneficiary getBeneficiary() {

@@ -22,6 +22,9 @@ public class ApplicationDocument {
     @Column(name = "file_name", nullable = false, length = 255)
     private String fileName;
 
+    @Column(name = "document_type", length = 100)
+    private String documentType;
+
     @Column(name = "content_type", nullable = false, length = 100)
     private String contentType;
 
@@ -47,6 +50,8 @@ public class ApplicationDocument {
     public void setUploadedBy(User uploadedBy) { this.uploadedBy = uploadedBy; }
     public String getFileName() { return fileName; }
     public void setFileName(String fileName) { this.fileName = fileName; }
+    public String getDocumentType() { return documentType; }
+    public void setDocumentType(String documentType) { this.documentType = documentType; }
     public String getContentType() { return contentType; }
     public void setContentType(String contentType) { this.contentType = contentType; }
     public long getFileSize() { return fileSize; }

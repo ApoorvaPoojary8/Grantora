@@ -23,9 +23,10 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class GrantApplicationSubmissionEligibilityTest {
@@ -76,13 +77,14 @@ class GrantApplicationSubmissionEligibilityTest {
         application.setRequestedAmount(new BigDecimal("5000.00"));
         application.setStatus(GrantApplicationStatus.DRAFT);
         application.setEligibilityAnswers(List.of());
+        when(userRepository.findByEmail("beneficiary@test.local")).thenReturn(Optional.of(beneficiaryUser));
         when(applicationRepository.findByIdForUpdate(42L))
                 .thenReturn(Optional.of(application));
     }
 
     @Test
     void ineligibleApplicationCannotEnterVerification() {
-        when(eligibilityScoringService.evaluate(any(), any(), any(), any()))
+        when(eligibilityScoringService.evaluate(any(), any(), any(), any(), anyList()))
                 .thenReturn(evaluation("INELIGIBLE"));
 
         ResponseStatusException exception = assertThrows(
@@ -96,7 +98,7 @@ class GrantApplicationSubmissionEligibilityTest {
 
     @Test
     void applicationNeedingMoreInformationCannotEnterVerification() {
-        when(eligibilityScoringService.evaluate(any(), any(), any(), any()))
+        when(eligibilityScoringService.evaluate(any(), any(), any(), any(), anyList()))
                 .thenReturn(evaluation("NEEDS_MORE_INFORMATION"));
 
         ResponseStatusException exception = assertThrows(
@@ -106,6 +108,51 @@ class GrantApplicationSubmissionEligibilityTest {
         assertEquals(422, exception.getStatusCode().value());
         assertEquals(GrantApplicationStatus.DRAFT, application.getStatus());
         verify(verificationWorkflowService, never()).submit(any(), any());
+    }
+
+    @Test
+    void applicationWithPendingDocumentsCannotEnterVerification() {
+        EligibilityEvaluationResult pendingDocs = new EligibilityEvaluationResult(
+                42L, null, "DOCUMENTS_PENDING", BigDecimal.valueOf(80), BigDecimal.valueOf(80), BigDecimal.valueOf(100),
+                List.of(), List.of(), List.of(), List.of(),
+                "Required documents pending", BigDecimal.valueOf(70), LocalDateTime.now(),
+                List.of("Income Certificate"), null);
+
+        when(eligibilityScoringService.evaluate(any(), any(), any(), any(), anyList()))
+                .thenReturn(pendingDocs);
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> applicationService.submitDraft(42L, "beneficiary@test.local"));
+
+        assertEquals(422, exception.getStatusCode().value());
+        assertTrue(exception.getReason().contains("Income Certificate"));
+        assertEquals(GrantApplicationStatus.DRAFT, application.getStatus());
+        verify(verificationWorkflowService, never()).submit(any(), any());
+    }
+
+    @Test
+    void readyForVerificationApplicationSuccessfullySubmits() {
+        EligibilityEvaluationResult ready = new EligibilityEvaluationResult(
+                42L, null, "READY_FOR_VERIFICATION", BigDecimal.valueOf(90), BigDecimal.valueOf(90), BigDecimal.valueOf(100),
+                List.of(), List.of(), List.of(), List.of(),
+                "Ready for verification", BigDecimal.valueOf(70), LocalDateTime.now(),
+                List.of(), null);
+
+        when(eligibilityScoringService.evaluate(any(), any(), any(), any(), anyList()))
+                .thenReturn(ready);
+        when(verificationWorkflowService.submit(any(), any())).thenAnswer(inv -> {
+            GrantApplication app = inv.getArgument(0);
+            app.setStatus(GrantApplicationStatus.SUBMITTED);
+            return app;
+        });
+
+        var response = applicationService.submitDraft(42L, "beneficiary@test.local");
+
+        assertEquals(GrantApplicationStatus.SUBMITTED, response.status());
+        assertNotNull(response.referenceNumber());
+        assertTrue(response.referenceNumber().startsWith("APP-"));
+        verify(verificationWorkflowService).submit(any(), eq("beneficiary@test.local"));
     }
 
     private EligibilityEvaluationResult evaluation(String status) {

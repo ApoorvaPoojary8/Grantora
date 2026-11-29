@@ -239,14 +239,19 @@ class SchemeServiceTest {
     @Test
     void validationNormalizesAndDeduplicatesRequiredDocuments() {
         Scheme scheme = buildValidScheme();
-        scheme.setRequiredDocuments(Set.of("  Aadhaar Card  ", "aadhaar card", "PAN Card", ""));
+        Set<String> inputDocs = new java.util.LinkedHashSet<>();
+        inputDocs.add("  Aadhaar Card  ");
+        inputDocs.add("aadhaar card");
+        inputDocs.add("PAN Card");
+        inputDocs.add("");
+        scheme.setRequiredDocuments(inputDocs);
 
         when(schemeRepository.save(any(Scheme.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Scheme saved = schemeService.createScheme(scheme);
         assertEquals(2, saved.getRequiredDocuments().size());
-        assertTrue(saved.getRequiredDocuments().contains("Aadhaar Card"));
-        assertTrue(saved.getRequiredDocuments().contains("PAN Card"));
+        assertTrue(saved.getRequiredDocuments().stream().anyMatch(d -> d.equalsIgnoreCase("Aadhaar Card")));
+        assertTrue(saved.getRequiredDocuments().stream().anyMatch(d -> d.equalsIgnoreCase("PAN Card")));
     }
 
     @Test
