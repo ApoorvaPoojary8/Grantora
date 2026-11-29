@@ -1,5 +1,6 @@
 package com.grantora.service;
 
+import com.grantora.dto.MandatoryEligibilityRule;
 import com.grantora.entity.Scheme;
 import com.grantora.entity.SchemeEligibilityQuestion;
 import com.grantora.repository.SchemeRepository;
@@ -264,5 +265,59 @@ class SchemeServiceTest {
         verify(schemeRepository).delete(scheme);
 
         assertThrows(RuntimeException.class, () -> schemeService.deleteScheme(999L));
+    }
+
+    @Test
+    void supportsFlexibleQuestionCountOptionalMandatoryCriteriaAndCustomScores() {
+        Scheme scheme = new Scheme();
+        scheme.setSchemeName("Custom Flexible Scheme");
+        scheme.setStatus("ACTIVE");
+        scheme.setEligibleStates(Set.of("Maharashtra", "Karnataka"));
+        scheme.setMandatoryRules(List.of(
+                new MandatoryEligibilityRule(
+                        null, "Registered Farmer", "Must hold farmer ID",
+                        "BOOLEAN", "YES", null, null, List.of(),
+                        "Farmer registration is mandatory", true)));
+        scheme.setTotalScore(new BigDecimal("50"));
+        scheme.setMinimumEligibilityScore(new BigDecimal("35"));
+
+        List<SchemeEligibilityQuestion> questions = new ArrayList<>();
+        int[] weights = {20, 30};
+        for (int i = 0; i < 2; i++) {
+            SchemeEligibilityQuestion q = new SchemeEligibilityQuestion();
+            q.setQuestionText("Weighted Criterion " + (i + 1));
+            q.setQuestionType("YES_NO");
+            q.setWeight(BigDecimal.valueOf(weights[i]));
+            q.setRequired(true);
+            q.setAnswerOptions(List.of(
+                    new SchemeEligibilityQuestion.AnswerOption("YES", "Yes", BigDecimal.valueOf(weights[i]), true),
+                    new SchemeEligibilityQuestion.AnswerOption("NO", "No", BigDecimal.ZERO, false)));
+            questions.add(q);
+        }
+        scheme.setEligibilityQuestions(questions);
+
+        when(schemeRepository.save(any(Scheme.class))).thenAnswer(inv -> inv.getArgument(0));
+        Scheme saved = schemeService.createScheme(scheme);
+
+        assertEquals(2, saved.getEligibilityQuestions().size());
+        assertEquals(new BigDecimal("50"), saved.getTotalScore());
+        assertEquals(new BigDecimal("35"), saved.getMinimumEligibilityScore());
+        assertEquals(new BigDecimal("70.00"), saved.getEligibilityThreshold());
+        assertEquals(1, saved.getMandatoryRules().size());
+        assertEquals("registered_farmer", saved.getMandatoryRules().get(0).ruleKey());
+        assertEquals(2, saved.getEligibleStates().size());
+    }
+
+    @Test
+    void rejectsTotalScoreMismatchWithQuestionWeights() {
+        Scheme scheme = buildValidScheme();
+        scheme.setTotalScore(new BigDecimal("150"));
+        scheme.setMinimumEligibilityScore(new BigDecimal("100"));
+
+        ResponseStatusException ex = assertThrows(
+                ResponseStatusException.class,
+                () -> schemeService.createScheme(scheme));
+        assertEquals(400, ex.getStatusCode().value());
+        assertTrue(ex.getReason().contains("total score"));
     }
 }

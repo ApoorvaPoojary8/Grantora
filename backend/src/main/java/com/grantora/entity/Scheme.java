@@ -1,5 +1,6 @@
 package com.grantora.entity;
 
+import com.grantora.dto.MandatoryEligibilityRule;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -50,11 +51,33 @@ public class Scheme {
     @Column(name = "eligibility_threshold", precision = 5, scale = 2)
     private BigDecimal eligibilityThreshold = BigDecimal.valueOf(70);
 
+    @Column(name = "total_score", precision = 7, scale = 2)
+    private BigDecimal totalScore;
+
+    @Column(name = "minimum_eligibility_score", precision = 7, scale = 2)
+    private BigDecimal minimumEligibilityScore;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "scheme_eligible_categories",
             joinColumns = @JoinColumn(name = "scheme_id"))
     @Column(name = "category", nullable = false, length = 50)
     private Set<String> eligibleCategories = new LinkedHashSet<>();
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "scheme_eligible_states",
+            joinColumns = @JoinColumn(name = "scheme_id"))
+    @Column(name = "state_name", nullable = false, length = 100)
+    private Set<String> eligibleStates = new LinkedHashSet<>();
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "scheme_eligible_districts",
+            joinColumns = @JoinColumn(name = "scheme_id"))
+    @Column(name = "district_name", nullable = false, length = 100)
+    private Set<String> eligibleDistricts = new LinkedHashSet<>();
+
+    @Convert(converter = MandatoryRuleListConverter.class)
+    @Column(name = "mandatory_rules", columnDefinition = "TEXT")
+    private List<MandatoryEligibilityRule> mandatoryRules = new ArrayList<>();
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "scheme_required_documents",
@@ -178,6 +201,22 @@ public class Scheme {
         this.eligibilityThreshold = eligibilityThreshold;
     }
 
+    public BigDecimal getTotalScore() {
+        return totalScore;
+    }
+
+    public void setTotalScore(BigDecimal totalScore) {
+        this.totalScore = totalScore;
+    }
+
+    public BigDecimal getMinimumEligibilityScore() {
+        return minimumEligibilityScore;
+    }
+
+    public void setMinimumEligibilityScore(BigDecimal minimumEligibilityScore) {
+        this.minimumEligibilityScore = minimumEligibilityScore;
+    }
+
     public Set<String> getEligibleCategories() {
         return eligibleCategories;
     }
@@ -190,6 +229,51 @@ public class Scheme {
         }
         if (eligibleCategories != null) {
             this.eligibleCategories.addAll(eligibleCategories);
+        }
+    }
+
+    public Set<String> getEligibleStates() {
+        return eligibleStates;
+    }
+
+    public void setEligibleStates(Set<String> eligibleStates) {
+        if (this.eligibleStates == null) {
+            this.eligibleStates = new LinkedHashSet<>();
+        } else {
+            this.eligibleStates.clear();
+        }
+        if (eligibleStates != null) {
+            this.eligibleStates.addAll(eligibleStates);
+        }
+    }
+
+    public Set<String> getEligibleDistricts() {
+        return eligibleDistricts;
+    }
+
+    public void setEligibleDistricts(Set<String> eligibleDistricts) {
+        if (this.eligibleDistricts == null) {
+            this.eligibleDistricts = new LinkedHashSet<>();
+        } else {
+            this.eligibleDistricts.clear();
+        }
+        if (eligibleDistricts != null) {
+            this.eligibleDistricts.addAll(eligibleDistricts);
+        }
+    }
+
+    public List<MandatoryEligibilityRule> getMandatoryRules() {
+        return mandatoryRules;
+    }
+
+    public void setMandatoryRules(List<MandatoryEligibilityRule> mandatoryRules) {
+        if (this.mandatoryRules == null) {
+            this.mandatoryRules = new ArrayList<>();
+        } else {
+            this.mandatoryRules.clear();
+        }
+        if (mandatoryRules != null) {
+            this.mandatoryRules.addAll(mandatoryRules);
         }
     }
 

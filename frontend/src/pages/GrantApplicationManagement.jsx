@@ -15,11 +15,20 @@ import {
   downloadApplicationDocument,
   checkEligibility,
 } from "../services/grantApplicationService";
+import {
+  getMyBeneficiaryProfile,
+  createBeneficiary,
+  updateMyBeneficiaryProfile,
+} from "../services/beneficiaryService";
 import { getSchemes } from "../services/schemeService";
 import "../styles/GrantApplicationManagement.css";
 
 const APPLICATION_STATUSES = [
   "DRAFT",
+  "INELIGIBLE",
+  "NOT_ELIGIBLE_SCORE",
+  "DOCUMENTS_PENDING",
+  "READY_FOR_VERIFICATION",
   "SUBMITTED",
   "UNDER_VERIFICATION",
   "FIELD_VERIFICATION",
@@ -33,10 +42,19 @@ const APPLICATION_STATUSES = [
 ];
 const ADMIN_PAGE_SIZE = 20;
 
+const WIZARD_STEPS = [
+  { number: 1, title: "Mandatory Eligibility" },
+  { number: 2, title: "Weighted Questionnaire" },
+  { number: 3, title: "Required Documents" },
+  { number: 4, title: "Review & Submit" },
+  { number: 5, title: "Evaluation Result" },
+];
+
 const emptyForm = {
   schemeId: "",
   applicationDetails: "",
   requestedAmount: "",
+  mandatoryRuleResponses: {},
   eligibilityAnswers: {},
 };
 
@@ -50,18 +68,89 @@ function getEditableEligibilityAnswers(application, scheme) {
         (result, index) =>
           !usedResults.has(index) &&
           (result.questionId === question.id ||
-            result.questionText === question.questionText) &&
-          (question.answerOptions || []).some(
-            (option) => option.value === result.answerValue
-          )
+            result.questionText === question.questionText)
       );
       if (resultIndex === -1) {
         return [];
       }
       usedResults.add(resultIndex);
-      return [[question.id, results[resultIndex].answerValue]];
+      const found = results[resultIndex];
+      if (question.questionType === "MULTI_SELECT") {
+        const vals =
+          found.selectedValues && found.selectedValues.length > 0
+            ? found.selectedValues
+            : found.answerValue
+              ? found.answerValue.split(",").map((v) => v.trim()).filter(Boolean)
+              : [];
+        return [[question.id, vals]];
+      }
+      return found.answerValue ? [[question.id, found.answerValue]] : [];
     })
   );
+}
+
+function getEditableMandatoryResponses(application) {
+  return Object.fromEntries(
+    (application.mandatoryRuleResponses || [])
+      .filter((r) => r && r.ruleKey)
+      .map((r) => [r.ruleKey, r.value || ""])
+  );
+}
+
+function buildEligibilityAnswersPayload(answersMap, scheme) {
+  const questions = scheme?.eligibilityQuestions || [];
+  return Object.entries(answersMap || {})
+    .flatMap(([questionId, val]) => {
+      const q = questions.find((item) => String(item.id) === String(questionId));
+      if (q?.questionType === "MULTI_SELECT" || Array.isArray(val)) {
+        const arr = Array.isArray(val) ? val.filter(Boolean) : [];
+        if (arr.length === 0) return [];
+        return [{ questionId: Number(questionId), answer: arr.join(","), selectedValues: arr }];
+      }
+      if (val == null || String(val).trim() === "") return [];
+      return [{ questionId: Number(questionId), answer: String(val).trim(), selectedValues: null }];
+    });
+}
+
+function buildMandatoryResponsesPayload(responsesMap) {
+  return Object.entries(responsesMap || {})
+    .filter(([, val]) => val != null && String(val).trim() !== "")
+    .map(([ruleKey, val]) => ({ ruleKey, value: String(val).trim() }));
+}
+
+function calculateAgeFromDob(dob) {
+  if (!dob) return null;
+  const birth = new Date(dob);
+  if (Number.isNaN(birth.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - birth.getFullYear();
+  const m = today.getMonth() - birth.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) {
+    age--;
+  }
+  return age;
+}
+
+function statusPillTone(status) {
+  switch (status) {
+    case "READY_FOR_VERIFICATION":
+    case "ELIGIBLE":
+    case "APPROVED":
+    case "PASS":
+    case "COMPLETE":
+      return "ready_for_verification";
+    case "DOCUMENTS_PENDING":
+    case "INCOMPLETE":
+    case "NEEDS_CORRECTION":
+      return "documents_pending";
+    case "INELIGIBLE":
+    case "NOT_ELIGIBLE_SCORE":
+    case "FAIL":
+    case "REJECTED":
+      return "ineligible";
+    default:
+      return (status || "neutral").toLowerCase();
+  }
 }
 
 function GrantApplicationManagement() {
@@ -73,16 +162,28 @@ function GrantApplicationManagement() {
   const [statusFilter, setStatusFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(0);
-  const [pageInfo, setPageInfo] = useState({
-    totalPages: 0,
-    totalElements: 0,
-  });
+  const [pageInfo, setPageInfo] = useState({ totalPages: 0, totalElements: 0 });
   const [schemes, setSchemes] = useState([]);
+  const [beneficiaryProfile, setBeneficiaryProfile] = useState(null);
+  const [profileForm, setProfileForm] = useState({
+    dateOfBirth: "",
+    annualIncome: "",
+    category: "",
+    state: "",
+    district: "",
+    address: "",
+    phone: "",
+  });
+  const [editingProfileInline, setEditingProfileInline] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [form, setForm] = useState(emptyForm);
+  const [wizardStep, setWizardStep] = useState(1);
   const [editingId, setEditingId] = useState(null);
   const [editingStatus, setEditingStatus] = useState(null);
+  const [editingExistingDocs, setEditingExistingDocs] = useState([]);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -94,12 +195,13 @@ function GrantApplicationManagement() {
   const [selectedDocType, setSelectedDocType] = useState("");
   const [documentPreview, setDocumentPreview] = useState(null);
 
+  // Missing document direct upload for DOCUMENTS_PENDING
+  const [pendingDocType, setPendingDocType] = useState("");
+  const [uploadingPendingDoc, setUploadingPendingDoc] = useState(false);
+
   // Real-time eligibility evaluation check
   const [liveEligibility, setLiveEligibility] = useState(null);
   const [checkingEligibility, setCheckingEligibility] = useState(false);
-
-  // Application Review & Confirmation modal
-  const [reviewModalOpen, setReviewModalOpen] = useState(false);
 
   // Tracking by Reference Number
   const [trackRef, setTrackRef] = useState("");
@@ -109,9 +211,8 @@ function GrantApplicationManagement() {
   const loadApplications = async () => {
     setLoading(true);
     setError("");
-
     try {
-      const [applicationsResponse, schemesResponse] = await Promise.all([
+      const [applicationsResponse, schemesResponse, profileResponse] = await Promise.all([
         isBeneficiary
           ? getMyApplications()
           : isAdmin
@@ -122,6 +223,7 @@ function GrantApplicationManagement() {
               })
             : getApplications(),
         isBeneficiary ? getSchemes() : Promise.resolve({ data: [] }),
+        isBeneficiary ? getMyBeneficiaryProfile().catch(() => ({ data: null })) : Promise.resolve({ data: null }),
       ]);
       if (isAdmin) {
         setApplications(applicationsResponse.data.content);
@@ -133,6 +235,18 @@ function GrantApplicationManagement() {
         setApplications(applicationsResponse.data);
       }
       setSchemes(schemesResponse.data);
+      if (profileResponse?.data) {
+        setBeneficiaryProfile(profileResponse.data);
+        setProfileForm({
+          dateOfBirth: profileResponse.data.dateOfBirth || "",
+          annualIncome: profileResponse.data.annualIncome ?? "",
+          category: profileResponse.data.category || "",
+          state: profileResponse.data.state || "",
+          district: profileResponse.data.district || "",
+          address: profileResponse.data.address || "",
+          phone: profileResponse.data.phone || "",
+        });
+      }
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -146,9 +260,6 @@ function GrantApplicationManagement() {
 
   useEffect(() => {
     loadApplications();
-    const refreshOnFocus = () => loadApplications();
-    window.addEventListener("focus", refreshOnFocus);
-    return () => window.removeEventListener("focus", refreshOnFocus);
   }, [isAdmin, isBeneficiary, page, statusFilter]);
 
   useEffect(
@@ -158,88 +269,153 @@ function GrantApplicationManagement() {
     [documentPreview?.url]
   );
 
-  const availableSchemes = schemes.filter(
-    (scheme) => scheme.status === "ACTIVE"
-  );
-  const selectedScheme = schemes.find(
-    (scheme) => String(scheme.id) === form.schemeId
-  );
+  const availableSchemes = schemes.filter((scheme) => scheme.status === "ACTIVE");
+  const selectedScheme = schemes.find((scheme) => String(scheme.id) === form.schemeId);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
     setForm((current) => ({
       ...current,
       [name]: value,
-      ...(name === "schemeId" ? { eligibilityAnswers: {} } : {}),
+      ...(name === "schemeId"
+        ? { eligibilityAnswers: {}, mandatoryRuleResponses: {} }
+        : {}),
     }));
     setLiveEligibility(null);
   };
 
-  const handleAddFile = (event) => {
-    const files = Array.from(event.target.files || []);
-    if (files.length === 0) return;
-    const newItems = files.map((file) => ({
-      file,
-      documentType: selectedDocType || "Supporting Document",
-    }));
-    setDocumentsToUpload((prev) => [...prev, ...newItems]);
-    event.target.value = "";
-  };
-
-  const handleRemoveFileToUpload = (index) => {
-    setDocumentsToUpload((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const resetForm = () => {
-    setForm({ ...emptyForm, eligibilityAnswers: {} });
-    setEditingId(null);
-    setEditingStatus(null);
-    setDocumentsToUpload([]);
-    setSelectedDocType("");
-    setLiveEligibility(null);
-    setReviewModalOpen(false);
-  };
-
-  const handleRunEligibilityCheck = async () => {
-    if (!form.schemeId) {
-      setActionError("Please select a scheme first to check eligibility.");
-      return;
-    }
-    setCheckingEligibility(true);
+  const handleSaveInlineProfile = async (event) => {
+    event.preventDefault();
+    setSavingProfile(true);
     setActionError("");
     try {
       const payload = {
-        schemeId: Number(form.schemeId),
-        eligibilityAnswers: Object.entries(form.eligibilityAnswers)
-          .filter(([, answer]) => answer !== "")
-          .map(([questionId, answer]) => ({
-            questionId: Number(questionId),
-            answer,
-          })),
+        dateOfBirth: profileForm.dateOfBirth || null,
+        annualIncome: profileForm.annualIncome === "" ? null : Number(profileForm.annualIncome),
+        address: profileForm.address,
+        state: profileForm.state,
+        district: profileForm.district,
+        category: profileForm.category,
+        phone: profileForm.phone,
       };
-      const response = await checkEligibility(payload);
-      setLiveEligibility(response.data);
+      const res = beneficiaryProfile?.id != null
+        ? await updateMyBeneficiaryProfile(payload)
+        : await createBeneficiary(payload);
+      setBeneficiaryProfile(res.data);
+      setEditingProfileInline(false);
+      setLiveEligibility(null);
     } catch (err) {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to check eligibility."
+          "Unable to update beneficiary profile."
       );
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleAddFileForType = (docType, fileList) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+    const newItems = files.map((file) => ({
+      file,
+      documentType: docType || selectedDocType || "Supporting Document",
+    }));
+    setDocumentsToUpload((prev) => [...prev, ...newItems]);
+    setLiveEligibility(null);
+  };
+
+  const handleRemoveFileToUpload = (index) => {
+    setDocumentsToUpload((prev) => prev.filter((_, i) => i !== index));
+    setLiveEligibility(null);
+  };
+
+  const resetForm = () => {
+    setForm({ ...emptyForm, eligibilityAnswers: {}, mandatoryRuleResponses: {} });
+    setEditingId(null);
+    setEditingStatus(null);
+    setEditingExistingDocs([]);
+    setDocumentsToUpload([]);
+    setSelectedDocType("");
+    setLiveEligibility(null);
+    setWizardStep(1);
+  };
+
+  const handleRunEligibilityCheck = async () => {
+    if (!form.schemeId) {
+      setActionError("Please select a scheme first to evaluate eligibility.");
+      return null;
+    }
+    setCheckingEligibility(true);
+    setActionError("");
+    try {
+      const uploadedTypes = [
+        ...editingExistingDocs.map((d) => d.documentType).filter(Boolean),
+        ...documentsToUpload.map((d) => d.documentType).filter(Boolean),
+      ];
+      const payload = {
+        schemeId: Number(form.schemeId),
+        eligibilityAnswers: buildEligibilityAnswersPayload(form.eligibilityAnswers, selectedScheme),
+        mandatoryRuleResponses: buildMandatoryResponsesPayload(form.mandatoryRuleResponses),
+        uploadedDocumentTypes: uploadedTypes,
+      };
+      const response = await checkEligibility(payload);
+      setLiveEligibility(response.data);
+      return response.data;
+    } catch (err) {
+      setActionError(
+        err.response?.data?.message ||
+          err.response?.data?.error ||
+          "Unable to evaluate eligibility."
+      );
+      return null;
     } finally {
       setCheckingEligibility(false);
     }
   };
 
-  const handleOpenReview = async (event) => {
-    event.preventDefault();
+  const handleNextStep = async () => {
     setActionError("");
-    setSuccessMessage("");
-    // Check eligibility before review modal
-    await handleRunEligibilityCheck();
-    setReviewModalOpen(true);
+    if (wizardStep === 1) {
+      if (!form.schemeId) {
+        setActionError("Please select a grant scheme to continue.");
+        return;
+      }
+      if (!form.applicationDetails.trim()) {
+        setActionError("Please enter application proposal details.");
+        return;
+      }
+      if (!form.requestedAmount || Number(form.requestedAmount) <= 0) {
+        setActionError("Please enter a valid requested grant amount.");
+        return;
+      }
+    }
+    if (wizardStep === 2 && selectedScheme) {
+      const missingReq = (selectedScheme.eligibilityQuestions || []).find((q) => {
+        if (!q.required) return false;
+        const val = form.eligibilityAnswers[q.id];
+        if (q.questionType === "MULTI_SELECT") {
+          return !Array.isArray(val) || val.length === 0;
+        }
+        return val == null || String(val).trim() === "";
+      });
+      if (missingReq) {
+        setActionError(`Please answer required question: "${missingReq.questionText}"`);
+        return;
+      }
+    }
+    if (wizardStep === 3) {
+      await handleRunEligibilityCheck();
+    }
+    setWizardStep((s) => Math.min(4, s + 1));
   };
 
   const handleSaveDraft = async () => {
+    if (!form.schemeId || !form.applicationDetails.trim() || !form.requestedAmount) {
+      setActionError("Scheme, proposal details, and requested amount are required to save a draft.");
+      return;
+    }
     setSaving(true);
     setActionError("");
     setSuccessMessage("");
@@ -248,25 +424,15 @@ function GrantApplicationManagement() {
       const payload = {
         applicationDetails: form.applicationDetails.trim(),
         requestedAmount: Number(form.requestedAmount),
-        eligibilityAnswers: Object.entries(form.eligibilityAnswers)
-          .filter(([, answer]) => answer !== "")
-          .map(([questionId, answer]) => ({
-            questionId: Number(questionId),
-            answer,
-          })),
+        eligibilityAnswers: buildEligibilityAnswersPayload(form.eligibilityAnswers, selectedScheme),
+        mandatoryRuleResponses: buildMandatoryResponsesPayload(form.mandatoryRuleResponses),
       };
       let savedApplication;
-
       if (editingId) {
-        savedApplication = (
-          await updateApplication(editingId, payload)
-        ).data;
+        savedApplication = (await updateApplication(editingId, payload)).data;
       } else {
         savedApplication = (
-          await createApplication({
-            ...payload,
-            schemeId: Number(form.schemeId),
-          })
+          await createApplication({ ...payload, schemeId: Number(form.schemeId) })
         ).data;
       }
 
@@ -276,9 +442,7 @@ function GrantApplicationManagement() {
 
       setSuccessMessage(
         editingId
-          ? editingStatus === "NEEDS_CORRECTION"
-            ? "Corrections saved successfully."
-            : "Draft updated successfully."
+          ? "Application draft updated successfully."
           : `Application draft saved successfully. Reference Number: ${savedApplication.referenceNumber || "Generated"}`
       );
       resetForm();
@@ -306,25 +470,15 @@ function GrantApplicationManagement() {
       const payload = {
         applicationDetails: form.applicationDetails.trim(),
         requestedAmount: Number(form.requestedAmount),
-        eligibilityAnswers: Object.entries(form.eligibilityAnswers)
-          .filter(([, answer]) => answer !== "")
-          .map(([questionId, answer]) => ({
-            questionId: Number(questionId),
-            answer,
-          })),
+        eligibilityAnswers: buildEligibilityAnswersPayload(form.eligibilityAnswers, selectedScheme),
+        mandatoryRuleResponses: buildMandatoryResponsesPayload(form.mandatoryRuleResponses),
       };
       let savedApplication;
-
       if (editingId) {
-        savedApplication = (
-          await updateApplication(editingId, payload)
-        ).data;
+        savedApplication = (await updateApplication(editingId, payload)).data;
       } else {
         savedApplication = (
-          await createApplication({
-            ...payload,
-            schemeId: Number(form.schemeId),
-          })
+          await createApplication({ ...payload, schemeId: Number(form.schemeId) })
         ).data;
       }
 
@@ -332,13 +486,30 @@ function GrantApplicationManagement() {
         await uploadApplicationDocument(savedApplication.id, item.file, item.documentType);
       }
 
-      // Submit
+      // Submit for three-level backend evaluation & routing
       savedApplication = (await submitApplication(savedApplication.id)).data;
 
-      setSuccessMessage(
-        `Application submitted successfully! Reference Number: ${savedApplication.referenceNumber || savedApplication.id}. It is now in the verification pipeline.`
-      );
+      const evalOutcome = savedApplication.eligibilityEvaluation?.eligibilityStatus;
+      if (evalOutcome === "INELIGIBLE") {
+        setSuccessMessage(
+          `Application ${savedApplication.referenceNumber} evaluated: INELIGIBLE (Mandatory rules failed). View Step 5 below for details.`
+        );
+      } else if (evalOutcome === "NOT_ELIGIBLE_SCORE") {
+        setSuccessMessage(
+          `Application ${savedApplication.referenceNumber} evaluated: NOT_ELIGIBLE_SCORE (Weighted questionnaire score below minimum). View Step 5 below.`
+        );
+      } else if (evalOutcome === "DOCUMENTS_PENDING") {
+        setSuccessMessage(
+          `Application ${savedApplication.referenceNumber} saved as DOCUMENTS_PENDING. Please upload the missing required documents below.`
+        );
+      } else {
+        setSuccessMessage(
+          `Application ${savedApplication.referenceNumber} passed all three eligibility levels (READY_FOR_VERIFICATION) and entered officer verification routing!`
+        );
+      }
+
       resetForm();
+      setWizardStep(5);
       await loadApplications();
       if (savedApplication?.id) {
         await handleViewDetails(savedApplication.id);
@@ -347,11 +518,10 @@ function GrantApplicationManagement() {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Submission failed. Check eligibility requirements and missing documents."
+          "Submission failed. Check eligibility inputs and try again."
       );
     } finally {
       setSaving(false);
-      setReviewModalOpen(false);
     }
   };
 
@@ -360,10 +530,11 @@ function GrantApplicationManagement() {
     setSelectedApplication(null);
     setDetailsError("");
     setDetailsLoading(true);
-
     try {
       const response = await getApplicationById(id);
       setSelectedApplication(response.data);
+      const firstMissing = response.data?.eligibilityEvaluation?.missingDocuments?.[0] || "";
+      setPendingDocType(firstMissing);
     } catch (err) {
       setDetailsError(
         err.response?.data?.message ||
@@ -375,6 +546,30 @@ function GrantApplicationManagement() {
     }
   };
 
+  const handleUploadPendingDocument = async (event, overrideDocType) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !selectedApplication) return;
+    const docType = overrideDocType || pendingDocType || "Supporting Document";
+    setUploadingPendingDoc(true);
+    setActionError("");
+    setSuccessMessage("");
+    try {
+      await uploadApplicationDocument(selectedApplication.id, file, docType);
+      setSuccessMessage(`Uploaded "${docType}" (${file.name}) successfully.`);
+      await loadApplications();
+      await handleViewDetails(selectedApplication.id);
+    } catch (err) {
+      setActionError(
+        err.response?.data?.message ||
+          err.response?.data?.error ||
+          "Unable to upload document."
+      );
+    } finally {
+      setUploadingPendingDoc(false);
+    }
+  };
+
   const handleTrackByReference = async (event) => {
     event?.preventDefault();
     if (!trackRef.trim()) return;
@@ -382,7 +577,6 @@ function GrantApplicationManagement() {
     setTrackingError("");
     setSelectedApplication(null);
     setSelectedApplicationId(null);
-
     try {
       const response = await getApplicationByReference(trackRef.trim());
       setSelectedApplication(response.data);
@@ -401,13 +595,17 @@ function GrantApplicationManagement() {
     const scheme = schemes.find((item) => item.id === application.schemeId);
     setEditingId(application.id);
     setEditingStatus(application.status);
+    setEditingExistingDocs(application.documents || []);
     setDocumentsToUpload([]);
     setForm({
       schemeId: String(application.schemeId),
       applicationDetails: application.applicationDetails,
       requestedAmount: String(application.requestedAmount),
+      mandatoryRuleResponses: getEditableMandatoryResponses(application),
       eligibilityAnswers: getEditableEligibilityAnswers(application, scheme),
     });
+    setWizardStep(application.status === "DOCUMENTS_PENDING" ? 3 : 1);
+    setLiveEligibility(application.eligibilityEvaluation || null);
     setActionError("");
     setSuccessMessage("");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -415,24 +613,27 @@ function GrantApplicationManagement() {
 
   const handleSubmitDraft = async (application) => {
     const isCorrection = application.status === "NEEDS_CORRECTION";
+    const isReady = application.status === "READY_FOR_VERIFICATION";
     if (
       !window.confirm(
-        isCorrection
-          ? "Resubmit this application with its saved corrected information?"
-          : `Submit application ${application.referenceNumber || application.id} for verification?`
+        isReady
+          ? `Submit application ${application.referenceNumber || application.id} into verification routing?`
+          : isCorrection
+            ? "Resubmit this application with its saved corrected information?"
+            : `Evaluate and submit application ${application.referenceNumber || application.id}?`
       )
     ) {
       return;
     }
     setActionError("");
     setSuccessMessage("");
-
     try {
       const res = await submitApplication(application.id);
+      const evalOutcome = res.data?.eligibilityEvaluation?.eligibilityStatus;
       setSuccessMessage(
-        isCorrection
-          ? `Corrected application resubmitted successfully. Reference: ${res.data.referenceNumber || res.data.id}`
-          : `Grant application submitted successfully. Reference: ${res.data.referenceNumber || res.data.id}`
+        evalOutcome === "READY_FOR_VERIFICATION" || res.data.status === "SUBMITTED"
+          ? `Application ${res.data.referenceNumber || res.data.id} passed all 3 levels and entered verification routing.`
+          : `Application ${res.data.referenceNumber || res.data.id} evaluated: ${evalOutcome || res.data.status}.`
       );
       await loadApplications();
       await handleViewDetails(application.id);
@@ -446,20 +647,15 @@ function GrantApplicationManagement() {
   };
 
   const handleDeleteDraft = async (application) => {
-    if (
-      !window.confirm(
-        `Permanently delete draft application ${application.referenceNumber || application.id}?`
-      )
-    )
+    if (!window.confirm(`Permanently delete draft application ${application.referenceNumber || application.id}?`)) {
       return;
+    }
     setActionError("");
     setSuccessMessage("");
     try {
       await deleteDraftApplication(application.id);
       setSuccessMessage("Draft application deleted successfully.");
-      if (selectedApplication?.id === application.id) {
-        setSelectedApplication(null);
-      }
+      if (selectedApplication?.id === application.id) setSelectedApplication(null);
       await loadApplications();
     } catch (err) {
       setActionError(
@@ -477,18 +673,12 @@ function GrantApplicationManagement() {
       await handleViewDetails(selectedApplication.id);
       await loadApplications();
     } catch (err) {
-      setActionError(
-        err.response?.data?.message || "Unable to delete document."
-      );
+      setActionError(err.response?.data?.message || "Unable to delete document.");
     }
   };
 
   const handleWithdraw = async (application) => {
-    if (
-      !window.confirm(
-        `Withdraw application ${application.referenceNumber || application.id}? This action cannot be undone.`
-      )
-    ) {
+    if (!window.confirm(`Withdraw application ${application.referenceNumber || application.id}? This action cannot be undone.`)) {
       return;
     }
     setActionError("");
@@ -517,10 +707,7 @@ function GrantApplicationManagement() {
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      setDetailsError(
-        err.response?.data?.message ||
-          "Unable to download the application document."
-      );
+      setDetailsError(err.response?.data?.message || "Unable to download the application document.");
     }
   };
 
@@ -529,16 +716,9 @@ function GrantApplicationManagement() {
     try {
       const response = await downloadApplicationDocument(applicationId, document.id);
       const url = URL.createObjectURL(response.data);
-      setDocumentPreview({
-        url,
-        contentType: document.contentType,
-        fileName: document.fileName,
-      });
+      setDocumentPreview({ url, contentType: document.contentType, fileName: document.fileName });
     } catch (err) {
-      setDetailsError(
-        err.response?.data?.message ||
-          "Unable to open the application document."
-      );
+      setDetailsError(err.response?.data?.message || "Unable to open the application document.");
     }
   };
 
@@ -563,15 +743,15 @@ function GrantApplicationManagement() {
     return ref.includes(q) || scheme.includes(q) || ben.includes(q);
   });
 
-  // Verification stage progression mapping
   const getStageSteps = (app) => {
     const isApproved = app.status === "APPROVED";
     const isRejected = app.status === "REJECTED";
     const isNeedsCorrection = app.status === "NEEDS_CORRECTION";
     const isWithdrawn = app.status === "WITHDRAWN";
+    const preVerification = ["DRAFT", "INELIGIBLE", "NOT_ELIGIBLE_SCORE", "DOCUMENTS_PENDING", "READY_FOR_VERIFICATION"].includes(app.status);
 
-    const stages = [
-      { id: "SUBMITTED", label: "Submitted", done: app.status !== "DRAFT" },
+    return [
+      { id: "SUBMITTED", label: "Eligible & Submitted", done: !preVerification },
       {
         id: "FIELD_VERIFICATION",
         label: "Field Verification",
@@ -598,18 +778,28 @@ function GrantApplicationManagement() {
         special: isRejected ? "rejected" : isNeedsCorrection ? "warning" : isApproved ? "approved" : null,
       },
     ];
-    return stages;
+  };
+
+  const isDocProvidedInWizard = (docName) => {
+    const target = (docName || "").trim().toLowerCase();
+    const inExisting = editingExistingDocs.some(
+      (d) => (d.documentType || "").trim().toLowerCase() === target
+    );
+    const inStaged = documentsToUpload.some(
+      (d) => (d.documentType || "").trim().toLowerCase() === target
+    );
+    return inExisting || inStaged;
   };
 
   return (
     <section className="grant-applications" aria-labelledby="grant-applications-heading">
       <div className="grant-applications__heading">
         <div>
-          <h2 id="grant-applications-heading">Grant Applications & Eligibility Engine</h2>
+          <h2 id="grant-applications-heading">Grant Applications & Three-Level Eligibility</h2>
           <p>
             {isBeneficiary
-              ? "Apply for government grant schemes, check automated eligibility scoring, and track real-time verification progression."
-              : "Review submitted grant applications, inspect eligibility scoring evaluations, and manage verification stages."}
+              ? "Complete the 5-step application process: Mandatory Eligibility → Weighted Questionnaire → Required Documents → Review & Submit → Evaluation Result."
+              : "Review grant applications, inspect three-level eligibility evaluations, and monitor verification routing."}
           </p>
         </div>
         <button
@@ -674,373 +864,575 @@ function GrantApplicationManagement() {
         </p>
       )}
 
-      {/* Application Form for Beneficiary */}
+      {/* 5-Step Guided Application Form for Beneficiary */}
       {isBeneficiary && (
-        <form className="grant-applications__form" onSubmit={handleOpenReview}>
+        <div className="grant-applications__form">
           <div className="grant-applications__form-header">
             <h3>
               {editingId
                 ? editingStatus === "NEEDS_CORRECTION"
                   ? "Update Requested Corrections"
-                  : "Edit Application Draft"
-                : "Submit New Grant Application"}
+                  : editingStatus === "DOCUMENTS_PENDING"
+                    ? "Complete Pending Documents"
+                    : "Edit Application Draft"
+                : "New Grant Application"}
             </h3>
             {editingId && (
               <span className="grant-applications__status grant-applications__status--secondary">
-                Editing #{editingId}
+                Editing #{editingId} ({editingStatus})
               </span>
             )}
           </div>
 
-          <label>
-            Grant Scheme <span className="grant-applications__required">*</span>
-            <select
-              name="schemeId"
-              value={form.schemeId}
-              onChange={handleChange}
-              required
-              disabled={Boolean(editingId)}
-            >
-              <option value="">Select an available scheme</option>
-              {availableSchemes.map((scheme) => (
-                <option key={scheme.id} value={scheme.id}>
-                  {scheme.schemeName} ({scheme.schemeCategory || "General"})
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {/* Scheme Summary Card */}
-          {selectedScheme && (
-            <div className="grant-applications__scheme-meta-box">
-              <div className="grant-applications__scheme-meta-header">
-                <strong>{selectedScheme.schemeName}</strong>
-                {selectedScheme.schemeCategory && (
-                  <span className="grant-applications__category-chip">
-                    {selectedScheme.schemeCategory}
-                  </span>
-                )}
-              </div>
-              <p className="grant-applications__scheme-desc">{selectedScheme.description}</p>
-              <div className="grant-applications__scheme-meta-grid">
-                <div>
-                  <span className="grant-applications__meta-label">Department:</span>
-                  <span>{selectedScheme.department || "General"}</span>
-                </div>
-                <div>
-                  <span className="grant-applications__meta-label">Grant Range:</span>
-                  <span>
-                    ₹{selectedScheme.minimumGrantAmount ?? 0} – ₹{selectedScheme.maximumGrantAmount ?? "N/A"}
-                  </span>
-                </div>
-                <div>
-                  <span className="grant-applications__meta-label">Eligibility Threshold:</span>
-                  <span>{selectedScheme.eligibilityThreshold ?? 0}%</span>
-                </div>
-                <div>
-                  <span className="grant-applications__meta-label">Age & Income:</span>
-                  <span>
-                    {selectedScheme.minimumAge ?? 0}–{selectedScheme.maximumAge ?? 100} yrs | Max ₹{selectedScheme.maximumAnnualIncome ?? "N/A"}
-                  </span>
-                </div>
-              </div>
-
-              {selectedScheme.requiredDocuments?.length > 0 && (
-                <div className="grant-applications__req-docs-section">
-                  <span className="grant-applications__meta-label">Required Documents:</span>
-                  <div className="grant-applications__doc-chips">
-                    {selectedScheme.requiredDocuments.map((doc) => (
-                      <span key={doc} className="grant-applications__doc-chip">
-                        📄 {doc}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          <label>
-            Application Proposal Details <span className="grant-applications__required">*</span>
-            <textarea
-              name="applicationDetails"
-              placeholder="Describe the purpose of your grant application, proposed utilization of funds, and project/need description..."
-              value={form.applicationDetails}
-              onChange={handleChange}
-              maxLength="10000"
-              rows="4"
-              required
-            />
-          </label>
-
-          <label>
-            Requested Grant Amount (₹) <span className="grant-applications__required">*</span>
-            <input
-              name="requestedAmount"
-              type="number"
-              min="0.01"
-              step="0.01"
-              placeholder="Enter requested grant amount in ₹"
-              value={form.requestedAmount}
-              onChange={handleChange}
-              required
-            />
-            {selectedScheme && (selectedScheme.minimumGrantAmount || selectedScheme.maximumGrantAmount) && (
-              <span className="grant-applications__field-hint">
-                Allowed scheme range: ₹{selectedScheme.minimumGrantAmount ?? 0} to ₹{selectedScheme.maximumGrantAmount ?? "Uncapped"}
-              </span>
-            )}
-          </label>
-
-          {/* Scheme-Specific Questions */}
-          {selectedScheme && (selectedScheme.eligibilityQuestions || []).length > 0 && (
-            <section className="grant-applications__eligibility">
-              <h4 id="application-eligibility-heading">Scheme-Specific Eligibility Questions</h4>
-              <p className="grant-applications__help">
-                Please answer all required questions accurately. Each response contributes to your automated eligibility scoring.
-              </p>
-              {selectedScheme.eligibilityQuestions.map((question) => (
-                <label key={question.id}>
-                  {question.questionText}
-                  {question.required ? (
-                    <span className="grant-applications__required"> *</span>
-                  ) : (
-                    " (optional)"
-                  )}
-                  <select
-                    value={form.eligibilityAnswers[question.id] || ""}
-                    required={question.required}
-                    onChange={(event) => {
-                      setForm((current) => ({
-                        ...current,
-                        eligibilityAnswers: {
-                          ...current.eligibilityAnswers,
-                          [question.id]: event.target.value,
-                        },
-                      }));
-                      setLiveEligibility(null);
-                    }}
-                  >
-                    <option value="">Select an answer option</option>
-                    {(question.answerOptions || []).map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                        {option.points ? ` (+${option.points} pts)` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </section>
-          )}
-
-          {/* Document Upload Section */}
-          <section className="grant-applications__documents-upload-card">
-            <h4>Supporting Document Upload</h4>
-            <p className="grant-applications__help">
-              Upload clear PDF, PNG, or JPEG copies (max 10 MB each). Select the document category to match scheme requirements.
-            </p>
-            <div className="grant-applications__upload-inputs">
-              <label className="grant-applications__upload-doc-type">
-                Document Category:
-                <select
-                  value={selectedDocType}
-                  onChange={(e) => setSelectedDocType(e.target.value)}
+          {/* 5-Step Wizard Navigation Bar */}
+          <nav className="grant-applications__wizard-nav" aria-label="Application steps">
+            {WIZARD_STEPS.map((s) => {
+              const clickable = s.number <= 4;
+              const isActive = wizardStep === s.number;
+              const isDone = wizardStep > s.number || (s.number === 5 && selectedApplication?.eligibilityEvaluation);
+              return (
+                <button
+                  key={s.number}
+                  type="button"
+                  disabled={!clickable && !selectedApplication?.eligibilityEvaluation}
+                  onClick={() => {
+                    if (clickable) setWizardStep(s.number);
+                  }}
+                  className={`grant-applications__wizard-step ${isActive ? "is-active" : ""} ${isDone ? "is-done" : ""}`}
                 >
-                  <option value="">Select Document Category</option>
-                  {(selectedScheme?.requiredDocuments || []).map((doc) => (
-                    <option key={doc} value={doc}>
-                      {doc} (Required)
+                  <span className="grant-applications__wizard-num">Step {s.number}</span>
+                  <span className="grant-applications__wizard-title">{s.title}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* STEP 1: Mandatory Eligibility Information */}
+          {wizardStep === 1 && (
+            <div className="grant-applications__wizard-panel">
+              <h4>Step 1 – Complete Mandatory Eligibility Information</h4>
+
+              <label>
+                Grant Scheme <span className="grant-applications__required">*</span>
+                <select
+                  name="schemeId"
+                  value={form.schemeId}
+                  onChange={handleChange}
+                  required
+                  disabled={Boolean(editingId)}
+                >
+                  <option value="">Select an active scheme</option>
+                  {availableSchemes.map((scheme) => (
+                    <option key={scheme.id} value={scheme.id}>
+                      {scheme.schemeName} ({scheme.schemeCategory || "General"})
                     </option>
                   ))}
-                  <option value="Aadhaar Card">Aadhaar Card</option>
-                  <option value="Income Certificate">Income Certificate</option>
-                  <option value="Bank Passbook">Bank Passbook</option>
-                  <option value="Land Record / Ration Card">Land Record / Ration Card</option>
-                  <option value="Other Supporting Document">Other Supporting Document</option>
                 </select>
               </label>
 
-              <label className="grant-applications__upload-file-btn">
-                Select File:
+              {selectedScheme && (
+                <div className="grant-applications__scheme-meta-box">
+                  <div className="grant-applications__scheme-meta-header">
+                    <strong>{selectedScheme.schemeName}</strong>
+                    {selectedScheme.schemeCategory && (
+                      <span className="grant-applications__category-chip">{selectedScheme.schemeCategory}</span>
+                    )}
+                  </div>
+                  <p className="grant-applications__scheme-desc">{selectedScheme.description}</p>
+                  <div className="grant-applications__scheme-meta-grid">
+                    <div>
+                      <span className="grant-applications__meta-label">Department:</span>
+                      <span>{selectedScheme.department || "General"}</span>
+                    </div>
+                    <div>
+                      <span className="grant-applications__meta-label">Grant Range:</span>
+                      <span>₹{selectedScheme.minimumGrantAmount ?? 0} – ₹{selectedScheme.maximumGrantAmount ?? "Uncapped"}</span>
+                    </div>
+                    <div>
+                      <span className="grant-applications__meta-label">Min Questionnaire Score:</span>
+                      <span>
+                        {selectedScheme.minimumEligibilityScore != null && selectedScheme.totalScore != null
+                          ? `${selectedScheme.minimumEligibilityScore} / ${selectedScheme.totalScore} (${selectedScheme.eligibilityThreshold ?? 0}%)`
+                          : `${selectedScheme.eligibilityThreshold ?? 0}%`}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="grant-applications__meta-label">Required Docs:</span>
+                      <span>{(selectedScheme.requiredDocuments || []).length} document(s)</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Beneficiary Mandatory Profile Summary + Inline Edit */}
+              <div className="grant-applications__profile-check-card">
+                <div className="grant-applications__profile-check-header">
+                  <strong>Your Mandatory Profile Information (used for Level 1 Evaluation)</strong>
+                  <button
+                    type="button"
+                    className="grant-applications__button grant-applications__button--secondary"
+                    onClick={() => setEditingProfileInline((v) => !v)}
+                  >
+                    {editingProfileInline ? "Close Profile Editor" : "Update Profile Info"}
+                  </button>
+                </div>
+
+                {!editingProfileInline ? (
+                  <div className="grant-applications__scheme-meta-grid">
+                    <div>
+                      <span className="grant-applications__meta-label">Age / DOB:</span>
+                      <span>
+                        {beneficiaryProfile?.dateOfBirth
+                          ? `${calculateAgeFromDob(beneficiaryProfile.dateOfBirth)} yrs (${beneficiaryProfile.dateOfBirth})`
+                          : "Missing"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="grant-applications__meta-label">Annual Income:</span>
+                      <span>
+                        {beneficiaryProfile?.annualIncome != null
+                          ? `₹${beneficiaryProfile.annualIncome}`
+                          : "Missing"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="grant-applications__meta-label">Category:</span>
+                      <span>{beneficiaryProfile?.category || "Missing"}</span>
+                    </div>
+                    <div>
+                      <span className="grant-applications__meta-label">Location (District, State):</span>
+                      <span>
+                        {[beneficiaryProfile?.district, beneficiaryProfile?.state].filter(Boolean).join(", ") || "Missing"}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSaveInlineProfile} className="grant-applications__inline-profile-form">
+                    <label>
+                      Date of Birth
+                      <input
+                        type="date"
+                        value={profileForm.dateOfBirth}
+                        onChange={(e) => setProfileForm((p) => ({ ...p, dateOfBirth: e.target.value }))}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Annual Income (₹)
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={profileForm.annualIncome}
+                        onChange={(e) => setProfileForm((p) => ({ ...p, annualIncome: e.target.value }))}
+                        required
+                      />
+                    </label>
+                    <label>
+                      Category
+                      <select
+                        value={profileForm.category}
+                        onChange={(e) => setProfileForm((p) => ({ ...p, category: e.target.value }))}
+                        required
+                      >
+                        <option value="">Select Category</option>
+                        <option value="General">General</option>
+                        <option value="OBC">OBC</option>
+                        <option value="SC">SC</option>
+                        <option value="ST">ST</option>
+                        <option value="EWS">EWS</option>
+                        <option value="Farmer">Farmer</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </label>
+                    <label>
+                      State
+                      <input
+                        type="text"
+                        value={profileForm.state}
+                        onChange={(e) => setProfileForm((p) => ({ ...p, state: e.target.value }))}
+                        required
+                      />
+                    </label>
+                    <label>
+                      District
+                      <input
+                        type="text"
+                        value={profileForm.district}
+                        onChange={(e) => setProfileForm((p) => ({ ...p, district: e.target.value }))}
+                        required
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      className="grant-applications__button grant-applications__button--primary"
+                      disabled={savingProfile}
+                    >
+                      {savingProfile ? "Saving Profile..." : "Save Profile Info"}
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* Scheme-Specific Mandatory Rules Inputs */}
+              {selectedScheme && (selectedScheme.mandatoryRules || []).length > 0 && (
+                <section className="grant-applications__eligibility">
+                  <h4>Scheme-Specific Mandatory Conditions</h4>
+                  <p className="grant-applications__help">
+                    Every mandatory rule below must pass for your application to remain eligible.
+                  </p>
+                  {selectedScheme.mandatoryRules.map((rule) => {
+                    const val = form.mandatoryRuleResponses[rule.ruleKey] || "";
+                    const updateRuleVal = (newVal) => {
+                      setForm((c) => ({
+                        ...c,
+                        mandatoryRuleResponses: {
+                          ...c.mandatoryRuleResponses,
+                          [rule.ruleKey]: newVal,
+                        },
+                      }));
+                      setLiveEligibility(null);
+                    };
+                    return (
+                      <label key={rule.ruleKey}>
+                        <span>
+                          {rule.ruleName}
+                          {rule.required ? <span className="grant-applications__required"> *</span> : " (optional)"}
+                        </span>
+                        {rule.description && (
+                          <small className="grant-applications__field-hint">{rule.description}</small>
+                        )}
+                        {rule.ruleType === "BOOLEAN" ? (
+                          <select value={val} onChange={(e) => updateRuleVal(e.target.value)}>
+                            <option value="">Select Yes or No</option>
+                            <option value="YES">Yes</option>
+                            <option value="NO">No</option>
+                          </select>
+                        ) : rule.ruleType === "SELECT" ? (
+                          <select value={val} onChange={(e) => updateRuleVal(e.target.value)}>
+                            <option value="">Select an option</option>
+                            {(rule.options || []).map((opt) => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                          </select>
+                        ) : ["NUMBER_MAX", "NUMBER_MIN", "NUMBER_RANGE"].includes(rule.ruleType) ? (
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={val}
+                            onChange={(e) => updateRuleVal(e.target.value)}
+                            placeholder="Enter numeric value"
+                          />
+                        ) : (
+                          <input
+                            type="text"
+                            value={val}
+                            onChange={(e) => updateRuleVal(e.target.value)}
+                            placeholder="Enter response"
+                          />
+                        )}
+                      </label>
+                    );
+                  })}
+                </section>
+              )}
+
+              <label>
+                Application Proposal Details <span className="grant-applications__required">*</span>
+                <textarea
+                  name="applicationDetails"
+                  placeholder="Describe the purpose of your grant application, proposed utilization of funds, and project/need description..."
+                  value={form.applicationDetails}
+                  onChange={handleChange}
+                  maxLength="10000"
+                  rows="3"
+                  required
+                />
+              </label>
+
+              <label>
+                Requested Grant Amount (₹) <span className="grant-applications__required">*</span>
                 <input
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
-                  onChange={handleAddFile}
+                  name="requestedAmount"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  placeholder="Enter requested grant amount in ₹"
+                  value={form.requestedAmount}
+                  onChange={handleChange}
+                  required
                 />
               </label>
             </div>
+          )}
 
-            {documentsToUpload.length > 0 && (
-              <div className="grant-applications__staged-docs">
-                <h5>Staged Documents for Upload ({documentsToUpload.length}):</h5>
-                <ul>
-                  {documentsToUpload.map((item, idx) => (
-                    <li key={idx}>
-                      <span className="grant-applications__doc-type-badge">
-                        {item.documentType}
-                      </span>{" "}
-                      <strong>{item.file.name}</strong> ({(item.file.size / 1024).toFixed(1)} KB)
-                      <button
-                        type="button"
-                        className="grant-applications__doc-remove-btn"
-                        onClick={() => handleRemoveFileToUpload(idx)}
-                      >
-                        ✕ Remove
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+          {/* STEP 2: Weighted Questionnaire */}
+          {wizardStep === 2 && (
+            <div className="grant-applications__wizard-panel">
+              <h4>Step 2 – Answer the Weighted Questionnaire</h4>
+              <p className="grant-applications__help">
+                The backend calculates your weighted score from these responses and checks it against the scheme minimum score (
+                {selectedScheme?.minimumEligibilityScore ?? `${selectedScheme?.eligibilityThreshold ?? 0}%`} out of{" "}
+                {selectedScheme?.totalScore ?? "configured total"}).
+              </p>
+
+              {selectedScheme && (selectedScheme.eligibilityQuestions || []).length > 0 ? (
+                <section className="grant-applications__eligibility">
+                  {selectedScheme.eligibilityQuestions.map((question, qIdx) => {
+                    const currentVal = form.eligibilityAnswers[question.id];
+                    return (
+                      <div key={question.id} className="grant-applications__question-card">
+                        <div className="grant-applications__question-top">
+                          <strong>
+                            {qIdx + 1}. {question.questionText}
+                            {question.required ? <span className="grant-applications__required"> *</span> : " (optional)"}
+                          </strong>
+                          {question.weight != null && (
+                            <span className="grant-applications__weight-pill">Max Weight: {question.weight} pts</span>
+                          )}
+                        </div>
+
+                        {question.questionType === "MULTI_SELECT" ? (
+                          <div className="grant-applications__multiselect-list">
+                            {(question.answerOptions || []).map((option) => {
+                              const selectedArr = Array.isArray(currentVal) ? currentVal : [];
+                              const checked = selectedArr.includes(option.value);
+                              return (
+                                <label key={option.value} className="grant-applications__checkbox-row">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) => {
+                                      const next = e.target.checked
+                                        ? [...selectedArr, option.value]
+                                        : selectedArr.filter((v) => v !== option.value);
+                                      setForm((c) => ({
+                                        ...c,
+                                        eligibilityAnswers: { ...c.eligibilityAnswers, [question.id]: next },
+                                      }));
+                                      setLiveEligibility(null);
+                                    }}
+                                  />
+                                  <span>{option.label}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        ) : question.questionType === "NUMERIC_RANGE" ? (
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={currentVal || ""}
+                            placeholder="Enter numeric value"
+                            onChange={(e) => {
+                              setForm((c) => ({
+                                ...c,
+                                eligibilityAnswers: { ...c.eligibilityAnswers, [question.id]: e.target.value },
+                              }));
+                              setLiveEligibility(null);
+                            }}
+                          />
+                        ) : (
+                          <select
+                            value={currentVal || ""}
+                            onChange={(e) => {
+                              setForm((c) => ({
+                                ...c,
+                                eligibilityAnswers: { ...c.eligibilityAnswers, [question.id]: e.target.value },
+                              }));
+                              setLiveEligibility(null);
+                            }}
+                          >
+                            <option value="">Select an answer option</option>
+                            {(question.answerOptions || []).map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    );
+                  })}
+                </section>
+              ) : (
+                <p className="grant-applications__help">No questionnaire items found for the selected scheme.</p>
+              )}
+            </div>
+          )}
+
+          {/* STEP 3: Upload Required Documents */}
+          {wizardStep === 3 && (
+            <div className="grant-applications__wizard-panel">
+              <h4>Step 3 – Upload Required Documents</h4>
+              <p className="grant-applications__help">
+                Upload clear PDF, PNG, or JPEG copies (max 10 MB each). All required scheme documents must be uploaded to become READY_FOR_VERIFICATION.
+              </p>
+
+              {(selectedScheme?.requiredDocuments || []).length > 0 && (
+                <div className="grant-applications__checklist-upload">
+                  <h5>Mandatory Document Checklist</h5>
+                  <ul className="grant-applications__doc-checklist-grid">
+                    {selectedScheme.requiredDocuments.map((reqDoc) => {
+                      const provided = isDocProvidedInWizard(reqDoc);
+                      return (
+                        <li key={reqDoc} className={`grant-applications__doc-slot ${provided ? "is-complete" : "is-missing"}`}>
+                          <div className="grant-applications__doc-slot-info">
+                            <strong>{reqDoc}</strong>
+                            <span className={`grant-applications__status-tag ${provided ? "is-pass" : "is-missing"}`}>
+                              {provided ? "UPLOADED / STAGED" : "MISSING"}
+                            </span>
+                          </div>
+                          <label className="grant-applications__upload-inline-btn">
+                            <span>{provided ? "Replace / Add File" : "Upload File"}</span>
+                            <input
+                              type="file"
+                              accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                              onChange={(e) => {
+                                handleAddFileForType(reqDoc, e.target.files);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+
+              <div className="grant-applications__upload-inputs" style={{ marginTop: "14px" }}>
+                <label className="grant-applications__upload-doc-type">
+                  Additional Supporting Document Type:
+                  <select value={selectedDocType} onChange={(e) => setSelectedDocType(e.target.value)}>
+                    <option value="">Other Supporting Document</option>
+                    {(selectedScheme?.requiredDocuments || []).map((doc) => (
+                      <option key={doc} value={doc}>{doc}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grant-applications__upload-file-btn">
+                  Attach Supporting File:
+                  <input
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                    onChange={(e) => {
+                      handleAddFileForType(selectedDocType || "Other Supporting Document", e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
               </div>
-            )}
-          </section>
 
-          {/* Real-time Eligibility Check Preview */}
-          {selectedScheme && (
-            <div className="grant-applications__eligibility-check-action">
-              <button
-                type="button"
-                className="grant-applications__button grant-applications__button--secondary"
-                onClick={handleRunEligibilityCheck}
-                disabled={checkingEligibility || !form.schemeId}
-              >
-                {checkingEligibility ? "Checking Engine..." : "⚡ Preview Eligibility Score"}
-              </button>
-
-              {liveEligibility && (
-                <div className={`grant-applications__live-badge grant-applications__live-badge--${liveEligibility.eligibilityStatus?.toLowerCase()}`}>
-                  <span>
-                    Outcome: <strong>{liveEligibility.eligibilityStatus}</strong> | Score:{" "}
-                    <strong>{liveEligibility.scoreOutOf100}%</strong> (Req: {liveEligibility.eligibilityThreshold}%)
-                  </span>
-                  <p className="grant-applications__live-explanation">{liveEligibility.explanation}</p>
+              {documentsToUpload.length > 0 && (
+                <div className="grant-applications__staged-docs">
+                  <h5>Staged Documents ({documentsToUpload.length}):</h5>
+                  <ul>
+                    {documentsToUpload.map((item, idx) => (
+                      <li key={idx}>
+                        <span className="grant-applications__doc-type-badge">{item.documentType}</span>{" "}
+                        <strong>{item.file.name}</strong> ({(item.file.size / 1024).toFixed(1)} KB)
+                        <button
+                          type="button"
+                          className="grant-applications__doc-remove-btn"
+                          onClick={() => handleRemoveFileToUpload(idx)}
+                        >
+                          ✕ Remove
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
             </div>
           )}
 
-          {/* Form Actions */}
-          <div className="grant-applications__form-actions">
-            <button
-              className="grant-applications__button grant-applications__button--secondary"
-              type="button"
-              onClick={handleSaveDraft}
-              disabled={saving}
-            >
-              {saving ? "Saving..." : editingId ? "Update Draft" : "Save as Draft"}
-            </button>
-            <button
-              className="grant-applications__button grant-applications__button--primary"
-              type="submit"
-              disabled={saving || availableSchemes.length === 0}
-            >
-              Review & Submit Application →
-            </button>
-            {editingId && (
-              <button
-                className="grant-applications__button grant-applications__button--secondary"
-                type="button"
-                onClick={resetForm}
-                disabled={saving}
-              >
-                Cancel
-              </button>
-            )}
-          </div>
-        </form>
-      )}
-
-      {/* Application Review & Submit Confirmation Modal */}
-      {reviewModalOpen && (
-        <div className="grant-applications__modal-overlay" role="dialog" aria-modal="true">
-          <div className="grant-applications__review-modal">
-            <div className="grant-applications__review-header">
-              <h3>Confirm Application Submission</h3>
-              <button
-                type="button"
-                className="grant-applications__modal-close"
-                onClick={() => setReviewModalOpen(false)}
-              >
-                ✕
-              </button>
-            </div>
-            <div className="grant-applications__review-body">
-              <p>
-                Please verify your application summary and automated eligibility evaluation before confirming submission:
+          {/* STEP 4: Review and Submit */}
+          {wizardStep === 4 && (
+            <div className="grant-applications__wizard-panel">
+              <h4>Step 4 – Review and Submit Application</h4>
+              <p className="grant-applications__help">
+                Review your information and backend eligibility evaluation before final submission.
               </p>
 
               <div className="grant-applications__review-summary-grid">
-                <div>
-                  <strong>Scheme:</strong> {selectedScheme?.schemeName}
-                </div>
-                <div>
-                  <strong>Requested Amount:</strong> ₹{form.requestedAmount}
-                </div>
+                <div><strong>Scheme:</strong> {selectedScheme?.schemeName}</div>
+                <div><strong>Requested Amount:</strong> ₹{form.requestedAmount}</div>
                 <div className="grant-applications__detail-wide">
                   <strong>Proposal Details:</strong> {form.applicationDetails}
                 </div>
-              </div>
-
-              {/* Eligibility Outcome Summary */}
-              {liveEligibility && (
-                <div className={`grant-applications__review-eligibility grant-applications__review-eligibility--${liveEligibility.eligibilityStatus?.toLowerCase()}`}>
-                  <h4>Eligibility Engine Result: {liveEligibility.eligibilityStatus}</h4>
-                  <p>{liveEligibility.explanation}</p>
-                  <div className="grant-applications__score-bar-wrap">
-                    <div
-                      className="grant-applications__score-bar"
-                      style={{ width: `${Math.min(100, liveEligibility.scoreOutOf100 || 0)}%` }}
-                    />
-                  </div>
-                  <small>
-                    Score: {liveEligibility.scoreOutOf100}% | Required Threshold: {liveEligibility.eligibilityThreshold}%
-                  </small>
-                  {liveEligibility.missingDocuments?.length > 0 && (
-                    <div className="grant-applications__missing-alert">
-                      ⚠️ Missing Required Documents: {liveEligibility.missingDocuments.join(", ")}
-                    </div>
-                  )}
-                  {liveEligibility.failedCriteria?.length > 0 && (
-                    <div className="grant-applications__failed-alert">
-                      ❌ Failed Criteria: {liveEligibility.failedCriteria.join("; ")}
-                    </div>
-                  )}
+                <div>
+                  <strong>Documents Staged / Attached:</strong>{" "}
+                  {editingExistingDocs.length + documentsToUpload.length} file(s)
                 </div>
-              )}
-
-              <div className="grant-applications__review-docs-list">
-                <strong>Staged Documents for Submission ({documentsToUpload.length}):</strong>
-                {documentsToUpload.length === 0 ? (
-                  <span className="grant-applications__warning-text"> No documents selected.</span>
-                ) : (
-                  <ul>
-                    {documentsToUpload.map((doc, idx) => (
-                      <li key={idx}>
-                        📄 [{doc.documentType}] {doc.file.name} ({(doc.file.size / 1024).toFixed(1)} KB)
-                      </li>
-                    ))}
-                  </ul>
-                )}
               </div>
-            </div>
 
-            <div className="grant-applications__review-actions">
+              <div style={{ margin: "12px 0" }}>
+                <button
+                  type="button"
+                  className="grant-applications__button grant-applications__button--secondary"
+                  onClick={handleRunEligibilityCheck}
+                  disabled={checkingEligibility}
+                >
+                  {checkingEligibility ? "Evaluating..." : "↻ Refresh Backend Eligibility Preview"}
+                </button>
+              </div>
+
+              {liveEligibility && (
+                <ThreeLevelEvaluationCard evaluation={liveEligibility} title="Backend Pre-Submission Eligibility Check" />
+              )}
+            </div>
+          )}
+
+          {/* Wizard Navigation Footer */}
+          <div className="grant-applications__form-actions">
+            {wizardStep > 1 && (
               <button
                 type="button"
                 className="grant-applications__button grant-applications__button--secondary"
-                onClick={() => setReviewModalOpen(false)}
+                onClick={() => setWizardStep((s) => Math.max(1, s - 1))}
+                disabled={saving}
               >
-                ← Back to Edit
+                ← Previous Step
               </button>
+            )}
+            <button
+              type="button"
+              className="grant-applications__button grant-applications__button--secondary"
+              onClick={handleSaveDraft}
+              disabled={saving || !form.schemeId}
+            >
+              {saving ? "Saving..." : editingId ? "Update Draft" : "Save as Draft"}
+            </button>
+            {wizardStep < 4 ? (
+              <button
+                type="button"
+                className="grant-applications__button grant-applications__button--primary"
+                onClick={handleNextStep}
+                disabled={saving || availableSchemes.length === 0}
+              >
+                Next Step →
+              </button>
+            ) : (
               <button
                 type="button"
                 className="grant-applications__button grant-applications__button--primary"
                 onClick={handleConfirmSubmit}
                 disabled={saving}
               >
-                {saving ? "Submitting..." : "Yes, Confirm & Submit"}
+                {saving ? "Evaluating & Submitting..." : "Submit Application & View Result"}
               </button>
-            </div>
+            )}
+            {editingId && (
+              <button
+                type="button"
+                className="grant-applications__button grant-applications__button--secondary"
+                onClick={resetForm}
+                disabled={saving}
+              >
+                Cancel Edit
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1088,7 +1480,7 @@ function GrantApplicationManagement() {
               <th scope="col">Reference #</th>
               {!isBeneficiary && <th scope="col">Beneficiary</th>}
               <th scope="col">Scheme</th>
-              <th scope="col">Eligibility Score</th>
+              <th scope="col">Eligibility Evaluation</th>
               <th scope="col">Requested Amount</th>
               <th scope="col">Submitted Date</th>
               <th scope="col">Current Status</th>
@@ -1128,8 +1520,8 @@ function GrantApplicationManagement() {
                   <td>{application.schemeName || "—"}</td>
                   <td>
                     {application.eligibilityEvaluation ? (
-                      <span className={`grant-applications__eligibility-pill grant-applications__eligibility-pill--${application.eligibilityEvaluation.eligibilityStatus?.toLowerCase()}`}>
-                        {application.eligibilityEvaluation.eligibilityStatus} · {application.eligibilityEvaluation.scoreOutOf100 ?? "—"}%
+                      <span className={`grant-applications__eligibility-pill grant-applications__eligibility-pill--${statusPillTone(application.eligibilityEvaluation.eligibilityStatus)}`}>
+                        {application.eligibilityEvaluation.eligibilityStatus} · {application.eligibilityEvaluation.pointsEarned ?? 0}/{application.eligibilityEvaluation.maximumAvailablePoints ?? 0} ({application.eligibilityEvaluation.scoreOutOf100 ?? "—"}%)
                       </span>
                     ) : (
                       <span className="grant-applications__eligibility-pill">Not evaluated</span>
@@ -1142,7 +1534,7 @@ function GrantApplicationManagement() {
                       : "Draft (Unsubmitted)"}
                   </td>
                   <td>
-                    <span className={`grant-applications__status grant-applications__status--${application.status.toLowerCase()}`}>
+                    <span className={`grant-applications__status grant-applications__status--${statusPillTone(application.status)}`}>
                       {application.status.replaceAll("_", " ")}
                     </span>
                   </td>
@@ -1153,25 +1545,27 @@ function GrantApplicationManagement() {
                         type="button"
                         onClick={() => handleViewDetails(application.id)}
                       >
-                        Track & Details
+                        Step 5: Result & Details
                       </button>
                       {isBeneficiary &&
-                        ["DRAFT", "NEEDS_CORRECTION"].includes(application.status) && (
+                        ["DRAFT", "DOCUMENTS_PENDING", "READY_FOR_VERIFICATION", "NEEDS_CORRECTION"].includes(application.status) && (
                           <>
-                            <button
-                              className="grant-applications__button grant-applications__button--secondary"
-                              type="button"
-                              onClick={() => handleEdit(application)}
-                            >
-                              {application.status === "NEEDS_CORRECTION" ? "Correct" : "Edit"}
-                            </button>
+                            {["DRAFT", "NEEDS_CORRECTION"].includes(application.status) && (
+                              <button
+                                className="grant-applications__button grant-applications__button--secondary"
+                                type="button"
+                                onClick={() => handleEdit(application)}
+                              >
+                                {application.status === "NEEDS_CORRECTION" ? "Correct" : "Edit"}
+                              </button>
+                            )}
                             <button
                               className="grant-applications__button grant-applications__button--primary"
                               type="button"
                               onClick={() => handleSubmitDraft(application)}
                               disabled={editingId === application.id}
                             >
-                              Submit
+                              {application.status === "READY_FOR_VERIFICATION" ? "Send to Verification" : "Submit"}
                             </button>
                             {application.status === "DRAFT" && (
                               <button
@@ -1214,9 +1608,7 @@ function GrantApplicationManagement() {
           >
             Previous
           </button>
-          <span>
-            Page {page + 1} of {pageInfo.totalPages}
-          </span>
+          <span>Page {page + 1} of {pageInfo.totalPages}</span>
           <button
             className="grant-applications__button grant-applications__button--secondary"
             type="button"
@@ -1228,7 +1620,7 @@ function GrantApplicationManagement() {
         </nav>
       )}
 
-      {/* Selected Application Detailed View & Tracking Timeline */}
+      {/* STEP 5: Eligibility Evaluation Result & Application Details */}
       {(detailsLoading || detailsError || selectedApplication) && (
         <section
           className="grant-applications__details"
@@ -1238,7 +1630,7 @@ function GrantApplicationManagement() {
           <div className="grant-applications__details-header">
             <div>
               <h3 id="application-details-heading">
-                Application Tracking & Evaluation Details
+                Step 5 – Eligibility Evaluation Result & Application Tracking
               </h3>
               {selectedApplication && (
                 <span className="grant-applications__ref-badge-lg">
@@ -1247,7 +1639,7 @@ function GrantApplicationManagement() {
               )}
             </div>
             {selectedApplication && (
-              <span className={`grant-applications__status grant-applications__status--${selectedApplication.status.toLowerCase()}`}>
+              <span className={`grant-applications__status grant-applications__status--${statusPillTone(selectedApplication.status)}`}>
                 {selectedApplication.status.replaceAll("_", " ")}
               </span>
             )}
@@ -1257,21 +1649,70 @@ function GrantApplicationManagement() {
           {detailsError && (
             <div className="grant-applications__notice grant-applications__notice--error" role="alert">
               <span>{detailsError}</span>
-              {selectedApplicationId != null && (
-                <button
-                  className="grant-applications__button grant-applications__button--secondary"
-                  type="button"
-                  onClick={() => handleViewDetails(selectedApplicationId)}
-                  disabled={detailsLoading}
-                >
-                  Try again
-                </button>
-              )}
             </div>
           )}
 
           {selectedApplication && (
             <>
+              {/* Three-Level Eligibility Evaluation Result */}
+              {selectedApplication.eligibilityEvaluation ? (
+                <ThreeLevelEvaluationCard
+                  evaluation={selectedApplication.eligibilityEvaluation}
+                  title="Three-Level Eligibility Evaluation Breakdown"
+                />
+              ) : (
+                <section className="grant-applications__eligibility-result">
+                  <h4>Three-Level Eligibility Evaluation</h4>
+                  <p>Eligibility evaluation will be performed upon saving or submitting.</p>
+                </section>
+              )}
+
+              {/* Direct Upload Missing Documents Panel for DOCUMENTS_PENDING */}
+              {isBeneficiary &&
+                ["DOCUMENTS_PENDING", "DRAFT", "NEEDS_CORRECTION"].includes(selectedApplication.status) &&
+                (selectedApplication.eligibilityEvaluation?.missingDocuments || []).length > 0 && (
+                  <section className="grant-applications__pending-upload-card">
+                    <h4>Upload Missing Required Documents</h4>
+                    <p className="grant-applications__help">
+                      Upload the missing documents below. Once all required documents are uploaded, the application becomes READY_FOR_VERIFICATION.
+                    </p>
+                    <ul className="grant-applications__doc-checklist-grid">
+                      {selectedApplication.eligibilityEvaluation.missingDocuments.map((missingDoc) => (
+                        <li key={missingDoc} className="grant-applications__doc-slot is-missing">
+                          <div className="grant-applications__doc-slot-info">
+                            <strong>{missingDoc}</strong>
+                            <span className="grant-applications__status-tag is-missing">MISSING</span>
+                          </div>
+                          <label className="grant-applications__upload-inline-btn">
+                            <span>{uploadingPendingDoc ? "Uploading..." : "Upload Missing File"}</span>
+                            <input
+                              type="file"
+                              disabled={uploadingPendingDoc}
+                              accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                              onChange={(e) => handleUploadPendingDocument(e, missingDoc)}
+                            />
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+              {isBeneficiary && selectedApplication.status === "READY_FOR_VERIFICATION" && (
+                <div className="grant-applications__ready-banner">
+                  <span>
+                    All required documents are uploaded and all three eligibility levels passed!
+                  </span>
+                  <button
+                    type="button"
+                    className="grant-applications__button grant-applications__button--primary"
+                    onClick={() => handleSubmitDraft(selectedApplication)}
+                  >
+                    Proceed to Officer Verification Routing →
+                  </button>
+                </div>
+              )}
+
               {/* Visual Stage Progression Stepper */}
               <div className="grant-applications__stepper-card">
                 <h4>Verification Workflow Progression</h4>
@@ -1281,9 +1722,7 @@ function GrantApplicationManagement() {
                       key={step.id}
                       className={`grant-applications__step ${step.done ? "is-done" : ""} ${step.active ? "is-active" : ""} ${step.special ? `is-${step.special}` : ""}`}
                     >
-                      <div className="grant-applications__step-marker">
-                        {step.done ? "✓" : idx + 1}
-                      </div>
+                      <div className="grant-applications__step-marker">{step.done ? "✓" : idx + 1}</div>
                       <span className="grant-applications__step-label">{step.label}</span>
                     </div>
                   ))}
@@ -1294,9 +1733,7 @@ function GrantApplicationManagement() {
               <dl className="grant-applications__details-grid">
                 <div>
                   <dt>Reference Number</dt>
-                  <dd>
-                    <strong>{selectedApplication.referenceNumber || `APP-${selectedApplication.id}`}</strong>
-                  </dd>
+                  <dd><strong>{selectedApplication.referenceNumber || `APP-${selectedApplication.id}`}</strong></dd>
                 </div>
                 {!isBeneficiary && (
                   <div>
@@ -1304,26 +1741,10 @@ function GrantApplicationManagement() {
                     <dd>{selectedApplication.beneficiaryName || "—"}</dd>
                   </div>
                 )}
-                <div>
-                  <dt>Scheme Name</dt>
-                  <dd>{selectedApplication.schemeName || "—"}</dd>
-                </div>
-                <div>
-                  <dt>Requested Grant</dt>
-                  <dd>₹{selectedApplication.requestedAmount}</dd>
-                </div>
-                <div>
-                  <dt>Current Review Stage</dt>
-                  <dd>{selectedApplication.workflowStage || "Awaiting Verification"}</dd>
-                </div>
-                <div>
-                  <dt>Assigned Officer</dt>
-                  <dd>{selectedApplication.assignedOfficerName || "Awaiting Assignment"}</dd>
-                </div>
-                <div>
-                  <dt>Routing Priority</dt>
-                  <dd>{selectedApplication.routingPriority || "NORMAL"}</dd>
-                </div>
+                <div><dt>Scheme Name</dt><dd>{selectedApplication.schemeName || "—"}</dd></div>
+                <div><dt>Requested Grant</dt><dd>₹{selectedApplication.requestedAmount}</dd></div>
+                <div><dt>Current Review Stage</dt><dd>{selectedApplication.workflowStage || "Not routed to verification"}</dd></div>
+                <div><dt>Assigned Officer</dt><dd>{selectedApplication.assignedOfficerName || "—"}</dd></div>
                 <div>
                   <dt>Submitted Date</dt>
                   <dd>
@@ -1338,114 +1759,6 @@ function GrantApplicationManagement() {
                 </div>
               </dl>
 
-              {/* Eligibility Scoring Engine Evaluation Breakdown */}
-              {selectedApplication.eligibilityEvaluation ? (
-                <section className="grant-applications__eligibility-result">
-                  <div className="grant-applications__eligibility-header-bar">
-                    <h4>Automated Eligibility Scoring Evaluation</h4>
-                    <span className={`grant-applications__eligibility-pill grant-applications__eligibility-pill--${selectedApplication.eligibilityEvaluation.eligibilityStatus?.toLowerCase()}`}>
-                      Status: {selectedApplication.eligibilityEvaluation.eligibilityStatus}
-                    </span>
-                  </div>
-
-                  {/* Visual Score Meter */}
-                  <div className="grant-applications__meter-box">
-                    <div className="grant-applications__meter-info">
-                      <span>
-                        Calculated Score:{" "}
-                        <strong>{selectedApplication.eligibilityEvaluation.scoreOutOf100}%</strong> (
-                        {selectedApplication.eligibilityEvaluation.pointsEarned} / {selectedApplication.eligibilityEvaluation.maximumAvailablePoints} pts)
-                      </span>
-                      <span>
-                        Scheme Threshold: <strong>{selectedApplication.eligibilityThreshold ?? selectedApplication.eligibilityEvaluation.eligibilityThreshold}%</strong>
-                      </span>
-                    </div>
-                    <div className="grant-applications__meter-track">
-                      <div
-                        className="grant-applications__meter-fill"
-                        style={{ width: `${Math.min(100, selectedApplication.eligibilityEvaluation.scoreOutOf100 || 0)}%` }}
-                      />
-                    </div>
-                    <p className="grant-applications__meter-exp">
-                      {selectedApplication.eligibilityEvaluation.explanation}
-                    </p>
-                  </div>
-
-                  {/* Mandatory Criteria Evaluation */}
-                  <div className="grant-applications__criteria-box">
-                    <h5>Mandatory Criteria Evaluation:</h5>
-                    <ul className="grant-applications__criteria-list">
-                      {(selectedApplication.eligibilityEvaluation.mandatoryCriteriaResults || []).map((crit) => (
-                        <li key={crit.criterion} className={`grant-applications__crit-item is-${crit.status?.toLowerCase()}`}>
-                          <div className="grant-applications__crit-header">
-                            <strong>{crit.criterion}</strong>
-                            <span className={`grant-applications__status-tag is-${crit.status?.toLowerCase()}`}>
-                              {crit.status}
-                            </span>
-                          </div>
-                          <span className="grant-applications__crit-exp">{crit.explanation}</span>
-                          {crit.expected && crit.actual && (
-                            <small className="grant-applications__crit-diff">
-                              Expected: {crit.expected} | Provided: {crit.actual}
-                            </small>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  {/* Scheme Questions Scoring Breakdown */}
-                  {(selectedApplication.eligibilityEvaluation.customQuestionResults || []).length > 0 && (
-                    <div className="grant-applications__criteria-box">
-                      <h5>Scheme Question Responses & Points Breakdown:</h5>
-                      <ul className="grant-applications__criteria-list">
-                        {selectedApplication.eligibilityEvaluation.customQuestionResults.map((q) => (
-                          <li key={q.questionId} className="grant-applications__crit-item">
-                            <div className="grant-applications__crit-header">
-                              <span>{q.questionText}</span>
-                              <strong>+{q.pointsEarned} pts</strong>
-                            </div>
-                            <span className="grant-applications__crit-exp">
-                              Answer: <em>{q.answer || "None"}</em> — {q.explanation}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {/* Missing Documents Alert */}
-                  {selectedApplication.eligibilityEvaluation.missingDocuments?.length > 0 && (
-                    <div className="grant-applications__missing-alert-box">
-                      <h5>⚠️ Missing Required Documents:</h5>
-                      <ul>
-                        {selectedApplication.eligibilityEvaluation.missingDocuments.map((doc) => (
-                          <li key={doc}>{doc}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {/* Scheme Snapshot Metadata */}
-                  {selectedApplication.eligibilityEvaluation.schemeSnapshot && (
-                    <div className="grant-applications__snapshot-box">
-                      <h5>Scheme Configuration Snapshot at Evaluation:</h5>
-                      <small>
-                        Department: {selectedApplication.eligibilityEvaluation.schemeSnapshot.department || "—"} |
-                        Category: {selectedApplication.eligibilityEvaluation.schemeSnapshot.schemeCategory || "—"} |
-                        Threshold: {selectedApplication.eligibilityEvaluation.schemeSnapshot.eligibilityThreshold}% |
-                        Grant Bounds: ₹{selectedApplication.eligibilityEvaluation.schemeSnapshot.minimumGrantAmount ?? 0} to ₹{selectedApplication.eligibilityEvaluation.schemeSnapshot.maximumGrantAmount ?? "—"}
-                      </small>
-                    </div>
-                  )}
-                </section>
-              ) : (
-                <section className="grant-applications__eligibility-result">
-                  <h4>Automated Eligibility Evaluation</h4>
-                  <p>Eligibility evaluation will be performed upon saving or submitting.</p>
-                </section>
-              )}
-
               {/* Submitted Documents Section */}
               <section className="grant-applications__docs-view-section">
                 <h4>Submitted Supporting Documents ({selectedApplication.documents?.length || 0})</h4>
@@ -1455,9 +1768,7 @@ function GrantApplicationManagement() {
                       <li key={doc.id} className="grant-applications__doc-row">
                         <div className="grant-applications__doc-info">
                           {doc.documentType && (
-                            <span className="grant-applications__doc-type-pill">
-                              {doc.documentType}
-                            </span>
+                            <span className="grant-applications__doc-type-pill">{doc.documentType}</span>
                           )}
                           <strong>{doc.fileName}</strong>
                           <small>
@@ -1480,7 +1791,7 @@ function GrantApplicationManagement() {
                           >
                             Download
                           </button>
-                          {isBeneficiary && ["DRAFT", "NEEDS_CORRECTION"].includes(selectedApplication.status) && (
+                          {isBeneficiary && ["DRAFT", "DOCUMENTS_PENDING", "READY_FOR_VERIFICATION", "NEEDS_CORRECTION"].includes(selectedApplication.status) && (
                             <button
                               className="grant-applications__button grant-applications__button--danger"
                               type="button"
@@ -1568,6 +1879,144 @@ function GrantApplicationManagement() {
             </>
           )}
         </section>
+      )}
+    </section>
+  );
+}
+
+function ThreeLevelEvaluationCard({ evaluation, title }) {
+  const mandatoryStatus = evaluation.mandatoryLevelStatus || (evaluation.failedCriteria?.length > 0 ? "FAIL" : "PASS");
+  const questionnaireStatus = evaluation.questionnaireLevelStatus || "—";
+  const documentStatus = evaluation.documentLevelStatus || (evaluation.missingDocuments?.length > 0 ? "INCOMPLETE" : "COMPLETE");
+  const minScoreDisplay =
+    evaluation.minimumEligibilityScore != null
+      ? `${evaluation.minimumEligibilityScore} / ${evaluation.maximumAvailablePoints ?? evaluation.configuredTotalScore ?? 100} (${evaluation.eligibilityThreshold ?? 0}%)`
+      : `${evaluation.eligibilityThreshold ?? 0}%`;
+
+  return (
+    <section className="grant-applications__eligibility-result">
+      <div className="grant-applications__eligibility-header-bar">
+        <h4>{title}</h4>
+        <span className={`grant-applications__eligibility-pill grant-applications__eligibility-pill--${statusPillTone(evaluation.eligibilityStatus)}`}>
+          Overall Result: {evaluation.eligibilityStatus}
+        </span>
+      </div>
+
+      {/* Three-Level Summary Cards */}
+      <div className="grant-applications__levels-summary-grid">
+        <div className={`grant-applications__level-summary-card is-${statusPillTone(mandatoryStatus)}`}>
+          <span className="grant-applications__level-label">Level 1 · Mandatory Rules</span>
+          <strong>{mandatoryStatus}</strong>
+          <small>{evaluation.failedCriteria?.length || 0} failed rule(s)</small>
+        </div>
+        <div className={`grant-applications__level-summary-card is-${statusPillTone(questionnaireStatus)}`}>
+          <span className="grant-applications__level-label">Level 2 · Weighted Score</span>
+          <strong>
+            {evaluation.pointsEarned ?? 0} / {evaluation.maximumAvailablePoints ?? 0} ({evaluation.scoreOutOf100 ?? 0}%)
+          </strong>
+          <small>Minimum required: {minScoreDisplay}</small>
+        </div>
+        <div className={`grant-applications__level-summary-card is-${statusPillTone(documentStatus)}`}>
+          <span className="grant-applications__level-label">Level 3 · Required Documents</span>
+          <strong>{documentStatus}</strong>
+          <small>{evaluation.missingDocuments?.length || 0} missing document(s)</small>
+        </div>
+      </div>
+
+      <div className="grant-applications__meter-box">
+        <div className="grant-applications__meter-info">
+          <span>
+            Questionnaire Score: <strong>{evaluation.pointsEarned ?? 0} / {evaluation.maximumAvailablePoints ?? 0} pts</strong> ({evaluation.scoreOutOf100 ?? 0}%)
+          </span>
+          <span>
+            Minimum Score Required: <strong>{minScoreDisplay}</strong>
+          </span>
+        </div>
+        <div className="grant-applications__meter-track">
+          <div
+            className="grant-applications__meter-fill"
+            style={{ width: `${Math.min(100, evaluation.scoreOutOf100 || 0)}%` }}
+          />
+        </div>
+        <p className="grant-applications__meter-exp"><strong>Decision:</strong> {evaluation.explanation}</p>
+        {evaluation.nextStep && (
+          <p className="grant-applications__next-step-box">
+            <strong>Next Step:</strong> {evaluation.nextStep}
+          </p>
+        )}
+        {evaluation.evaluatedAt && (
+          <small className="grant-applications__crit-diff">
+            Evaluated at: {new Date(evaluation.evaluatedAt).toLocaleString()}
+          </small>
+        )}
+      </div>
+
+      {/* Level 1 Mandatory Rules Details */}
+      <div className="grant-applications__criteria-box">
+        <h5>Level 1 – Mandatory Eligibility Rules Result:</h5>
+        <ul className="grant-applications__criteria-list">
+          {(evaluation.mandatoryCriteriaResults || []).map((crit, idx) => (
+            <li key={`${crit.criterion}-${idx}`} className={`grant-applications__crit-item is-${crit.status?.toLowerCase()}`}>
+              <div className="grant-applications__crit-header">
+                <strong>{crit.criterion}</strong>
+                <span className={`grant-applications__status-tag is-${crit.status?.toLowerCase()}`}>
+                  {crit.status}
+                </span>
+              </div>
+              <span className="grant-applications__crit-exp">{crit.explanation}</span>
+              {(crit.expected || crit.actual) && (
+                <small className="grant-applications__crit-diff">
+                  Expected: {crit.expected || "—"} | Provided: {crit.actual || "—"}
+                </small>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* Level 2 Weighted Questionnaire Breakdown */}
+      {(evaluation.customQuestionResults || []).length > 0 && (
+        <div className="grant-applications__criteria-box">
+          <h5>Level 2 – Weighted Questionnaire Breakdown:</h5>
+          <ul className="grant-applications__criteria-list">
+            {evaluation.customQuestionResults.map((q) => (
+              <li key={q.questionId} className="grant-applications__crit-item">
+                <div className="grant-applications__crit-header">
+                  <span>{q.questionText}</span>
+                  <strong>{q.pointsEarned} / {q.maximumAvailablePoints} pts</strong>
+                </div>
+                <span className="grant-applications__crit-exp">
+                  Answer: <em>{q.answer || "Not answered"}</em> — {q.explanation}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Level 3 Missing Documents */}
+      {evaluation.missingDocuments?.length > 0 && (
+        <div className="grant-applications__missing-alert-box">
+          <h5>Level 3 – Missing Required Documents:</h5>
+          <ul>
+            {evaluation.missingDocuments.map((doc) => (
+              <li key={doc}>{doc}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Traceability Snapshot */}
+      {evaluation.schemeSnapshot && (
+        <div className="grant-applications__snapshot-box">
+          <h5>Stored Scheme Eligibility Configuration Snapshot (Traceability):</h5>
+          <small>
+            Scheme: {evaluation.schemeSnapshot.schemeName} |
+            Total Score: {evaluation.schemeSnapshot.totalScore ?? evaluation.maximumAvailablePoints} |
+            Min Score: {evaluation.schemeSnapshot.minimumEligibilityScore ?? `${evaluation.schemeSnapshot.eligibilityThreshold}%`} |
+            Required Docs: {(evaluation.schemeSnapshot.requiredDocuments || []).join(", ") || "None"}
+          </small>
+        </div>
       )}
     </section>
   );

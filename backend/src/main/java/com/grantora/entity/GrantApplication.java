@@ -2,6 +2,7 @@ package com.grantora.entity;
 
 import com.grantora.dto.EligibilityAnswer;
 import com.grantora.dto.EligibilityEvaluationResult;
+import com.grantora.dto.MandatoryRuleResponse;
 import jakarta.persistence.*;
 
 import java.math.BigDecimal;
@@ -39,11 +40,15 @@ public class GrantApplication {
     private BigDecimal requestedAmount;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, length = 40)
     private GrantApplicationStatus status = GrantApplicationStatus.DRAFT;
 
     @Column(name = "submitted_at")
     private LocalDateTime submittedAt;
+
+    @Convert(converter = MandatoryRuleResponseListConverter.class)
+    @Column(name = "mandatory_rule_responses", columnDefinition = "TEXT")
+    private List<MandatoryRuleResponse> mandatoryRuleResponses = new ArrayList<>();
 
     @Convert(converter = EligibilityAnswerListConverter.class)
     @Column(name = "eligibility_answers", columnDefinition = "TEXT")
@@ -134,6 +139,16 @@ public class GrantApplication {
 
     public void setSubmittedAt(LocalDateTime submittedAt) {
         this.submittedAt = submittedAt;
+    }
+
+    public List<MandatoryRuleResponse> getMandatoryRuleResponses() {
+        return mandatoryRuleResponses;
+    }
+
+    public void setMandatoryRuleResponses(List<MandatoryRuleResponse> mandatoryRuleResponses) {
+        this.mandatoryRuleResponses = mandatoryRuleResponses == null
+                ? new ArrayList<>()
+                : new ArrayList<>(mandatoryRuleResponses);
     }
 
     public List<EligibilityAnswer> getEligibilityAnswers() {

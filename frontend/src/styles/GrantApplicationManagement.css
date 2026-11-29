@@ -1206,3 +1206,281 @@ select.grant-applications__status {
   border-radius: 4px;
   font-style: italic;
 }
+
+/* Five-Step Guided Wizard */
+.grant-applications__wizard-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.grant-applications__wizard-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-lowest);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.grant-applications__wizard-step.is-active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-fixed);
+  color: var(--color-primary);
+}
+
+.grant-applications__wizard-step.is-done:not(.is-active) {
+  border-color: #10b981;
+  color: #047857;
+}
+
+.grant-applications__wizard-step:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.grant-applications__wizard-num {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.grant-applications__wizard-title {
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.grant-applications__wizard-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-lowest);
+}
+
+.grant-applications__wizard-panel h4 {
+  margin: 0;
+  color: var(--color-on-surface);
+  font-size: 1.02rem;
+}
+
+.grant-applications__profile-check-card {
+  padding: 14px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-low);
+}
+
+.grant-applications__profile-check-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.grant-applications__inline-profile-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.grant-applications__question-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 7px;
+  background: var(--color-surface-low);
+}
+
+.grant-applications__question-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.grant-applications__weight-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-primary-fixed);
+  color: var(--color-primary);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.grant-applications__multiselect-list {
+  display: grid;
+  gap: 6px;
+}
+
+.grant-applications__checkbox-row {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500 !important;
+}
+
+.grant-applications__doc-checklist-grid {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.grant-applications__doc-slot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-low);
+  flex-wrap: wrap;
+}
+
+.grant-applications__doc-slot.is-complete {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+}
+
+.grant-applications__doc-slot.is-missing {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+
+.grant-applications__doc-slot-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.grant-applications__upload-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 12px;
+  border: 1px solid var(--color-primary);
+  border-radius: 6px;
+  background: var(--color-surface-lowest);
+  color: var(--color-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.grant-applications__upload-inline-btn input {
+  display: none;
+}
+
+.grant-applications__levels-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 10px 0;
+}
+
+.grant-applications__level-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background: var(--color-surface-low);
+}
+
+.grant-applications__level-summary-card.is-ready_for_verification {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.grant-applications__level-summary-card.is-documents_pending {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.grant-applications__level-summary-card.is-ineligible {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.grant-applications__level-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.grant-applications__next-step-box {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--color-primary);
+  background: var(--color-surface-lowest);
+  border-radius: 4px;
+  font-size: 0.84rem;
+}
+
+.grant-applications__pending-upload-card,
+.grant-applications__ready-banner {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-lowest);
+}
+
+.grant-applications__ready-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+  font-weight: 600;
+}
+
+.grant-applications__status--ready_for_verification,
+.grant-applications__eligibility-pill--ready_for_verification {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.grant-applications__status--documents_pending,
+.grant-applications__eligibility-pill--documents_pending {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.grant-applications__status--ineligible,
+.grant-applications__eligibility-pill--ineligible {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+@media (max-width: 780px) {
+  .grant-applications__wizard-nav,
+  .grant-applications__levels-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

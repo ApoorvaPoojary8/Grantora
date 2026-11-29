@@ -1,6 +1,7 @@
 package com.grantora.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
@@ -37,6 +38,9 @@ public class SchemeEligibilityQuestion {
 
     @Column(name = "question_type", nullable = false, length = 30)
     private String questionType;
+
+    @Column(name = "weight", precision = 7, scale = 2)
+    private BigDecimal weight;
 
     @Column(nullable = false)
     private boolean required = true;
@@ -81,6 +85,14 @@ public class SchemeEligibilityQuestion {
         this.questionType = questionType;
     }
 
+    public BigDecimal getWeight() {
+        return weight;
+    }
+
+    public void setWeight(BigDecimal weight) {
+        this.weight = weight;
+    }
+
     public boolean isRequired() {
         return required;
     }
@@ -99,10 +111,21 @@ public class SchemeEligibilityQuestion {
                 : new ArrayList<>(answerOptions);
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record AnswerOption(
             String value,
             String label,
             BigDecimal points,
-            boolean meetsEligibilityCondition) {
+            boolean meetsEligibilityCondition,
+            BigDecimal minValue,
+            BigDecimal maxValue) {
+
+        public AnswerOption(
+                String value,
+                String label,
+                BigDecimal points,
+                boolean meetsEligibilityCondition) {
+            this(value, label, points, meetsEligibilityCondition, null, null);
+        }
     }
 }

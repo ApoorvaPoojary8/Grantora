@@ -590,10 +590,10 @@ function AdminDashboard() {
                                   </span>
                                   {app.eligibilityEvaluation ? (
                                     <span>
-                                      Score: <strong>{app.eligibilityEvaluation.scorePercentage}%</strong> (Threshold:{" "}
-                                      {app.eligibilityThreshold ?? "—"}%) –{" "}
-                                      <strong style={{ color: app.eligibilityEvaluation.qualified ? "#059669" : "#dc2626" }}>
-                                        {app.eligibilityEvaluation.qualified ? "Passed" : "Failed"}
+                                      Score: <strong>{app.eligibilityEvaluation.pointsEarned ?? 0} / {app.eligibilityEvaluation.maximumAvailablePoints ?? 0}</strong> ({app.eligibilityEvaluation.scoreOutOf100 ?? 0}% · Min:{" "}
+                                      {app.eligibilityEvaluation.minimumEligibilityScore ?? `${app.eligibilityThreshold ?? "—"}%`}) –{" "}
+                                      <strong style={{ color: app.eligibilityEvaluation.eligibilityStatus === "READY_FOR_VERIFICATION" ? "#059669" : "#dc2626" }}>
+                                        {app.eligibilityEvaluation.eligibilityStatus}
                                       </strong>
                                     </span>
                                   ) : (
@@ -640,9 +640,9 @@ function AdminDashboard() {
                                   <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "0.85rem" }}>
                                     {app.verificationHistory.map((item, idx) => (
                                       <li key={idx} style={{ marginBottom: "4px" }}>
-                                        <strong>{item.stage}</strong>: Decision <strong>{item.decision}</strong> by{" "}
-                                        {item.officerName || "Officer"} on {new Date(item.verifiedAt).toLocaleString()}
-                                        {item.comments && ` — "${item.comments}"`}
+                                        <strong>{item.stage}</strong>: Action <strong>{item.action}</strong> by{" "}
+                                        {item.actorName || "System"} on {new Date(item.createdAt).toLocaleString()}
+                                        {item.remarks && ` — "${item.remarks}"`}
                                       </li>
                                     ))}
                                   </ul>

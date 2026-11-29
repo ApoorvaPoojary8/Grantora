@@ -5,6 +5,8 @@ import com.grantora.dto.GrantApplicationResponse;
 import com.grantora.dto.GrantApplicationStatusRequest;
 import com.grantora.dto.GrantApplicationUpdateRequest;
 import com.grantora.dto.EligibilityAnswer;
+import com.grantora.dto.EligibilityEvaluationResult;
+import com.grantora.dto.MandatoryRuleResponse;
 import com.grantora.dto.ApplicationDocumentResponse;
 import com.grantora.dto.BeneficiaryVerificationDetails;
 import com.grantora.dto.VerificationDecisionRequest;
@@ -185,15 +187,19 @@ public class GrantApplicationService {
         List<EligibilityAnswer> answers = request.eligibilityAnswers() == null
                 ? List.of()
                 : request.eligibilityAnswers();
+        List<MandatoryRuleResponse> mandatoryResponses = request.mandatoryRuleResponses() == null
+                ? List.of()
+                : request.mandatoryRuleResponses();
         validateAnswers(scheme, answers);
         application.setEligibilityAnswers(answers);
+        application.setMandatoryRuleResponses(mandatoryResponses);
 
         GrantApplication saved = persistApplication(application);
         if (saved.getReferenceNumber() == null) {
             saved.setReferenceNumber("APP-" + java.time.Year.now().getValue() + "-" + String.format("%06d", saved.getId()));
         }
-        saved.setEligibilityEvaluation(eligibilityScoringService.evaluate(
-                saved.getId(), scheme, beneficiary, saved.getEligibilityAnswers(), List.of()));
+        saved.setEligibilityEvaluation(evaluateEligibility(
+                saved.getId(), scheme, beneficiary, saved.getEligibilityAnswers(), saved.getMandatoryRuleResponses(), List.of()));
         saved = persistApplication(saved);
         recordStatusHistory(saved.getId(), null, saved.getStatus(), "CREATED",
                 getUser(email), "Application draft created with reference " + saved.getReferenceNumber() + ".");
@@ -214,13 +220,25 @@ public class GrantApplicationService {
             validateAnswers(application.getScheme(), request.eligibilityAnswers());
             application.setEligibilityAnswers(request.eligibilityAnswers());
         }
+        if (request.mandatoryRuleResponses() != null) {
+            application.setMandatoryRuleResponses(request.mandatoryRuleResponses());
+        }
         List<ApplicationDocumentResponse> docs = documentRepository.findMetadataByApplicationId(application.getId());
-        application.setEligibilityEvaluation(eligibilityScoringService.evaluate(
+        EligibilityEvaluationResult evaluation = evaluateEligibility(
                 application.getId(),
                 application.getScheme(),
                 application.getBeneficiary(),
                 application.getEligibilityAnswers(),
-                docs));
+                application.getMandatoryRuleResponses(),
+                docs);
+        application.setEligibilityEvaluation(evaluation);
+        if (application.getStatus() == GrantApplicationStatus.DOCUMENTS_PENDING
+                && "READY_FOR_VERIFICATION".equals(evaluation.eligibilityStatus())) {
+            application.setStatus(GrantApplicationStatus.READY_FOR_VERIFICATION);
+        } else if (application.getStatus() == GrantApplicationStatus.READY_FOR_VERIFICATION
+                && "DOCUMENTS_PENDING".equals(evaluation.eligibilityStatus())) {
+            application.setStatus(GrantApplicationStatus.DOCUMENTS_PENDING);
+        }
 
         GrantApplication saved = persistApplication(application);
         recordStatusHistory(saved.getId(), saved.getStatus(), saved.getStatus(),
@@ -232,48 +250,83 @@ public class GrantApplicationService {
         GrantApplication application = findApplicationForUpdate(id);
         requireOwner(application, email);
         if (application.getStatus() != GrantApplicationStatus.DRAFT
+                && application.getStatus() != GrantApplicationStatus.DOCUMENTS_PENDING
+                && application.getStatus() != GrantApplicationStatus.READY_FOR_VERIFICATION
                 && application.getStatus() != GrantApplicationStatus.NEEDS_CORRECTION) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Only drafts or returned applications can be submitted.");
+                    "Only drafts, document-pending, ready, or returned applications can be submitted.");
         }
 
         validateForSubmission(application);
         GrantApplicationStatus previousStatus = application.getStatus();
         List<ApplicationDocumentResponse> docs = documentRepository.findMetadataByApplicationId(application.getId());
-        var evaluation = eligibilityScoringService.evaluate(
-                application.getId(),
-                application.getScheme(),
-                application.getBeneficiary(),
-                application.getEligibilityAnswers(),
-                docs);
+        EligibilityEvaluationResult evaluation =
+                (previousStatus == GrantApplicationStatus.DOCUMENTS_PENDING
+                        || previousStatus == GrantApplicationStatus.READY_FOR_VERIFICATION)
+                && application.getEligibilityEvaluation() != null
+                && application.getEligibilityEvaluation().schemeSnapshot() != null
+                        ? eligibilityScoringService.reEvaluateDocumentsFromSnapshot(
+                                application.getEligibilityEvaluation(), docs)
+                        : evaluateEligibility(
+                                application.getId(),
+                                application.getScheme(),
+                                application.getBeneficiary(),
+                                application.getEligibilityAnswers(),
+                                application.getMandatoryRuleResponses(),
+                                docs);
         application.setEligibilityEvaluation(evaluation);
-        if (!"ELIGIBLE".equals(evaluation.eligibilityStatus())
-                && !"READY_FOR_VERIFICATION".equals(evaluation.eligibilityStatus())) {
-            String message;
-            if ("DOCUMENTS_PENDING".equals(evaluation.eligibilityStatus())) {
-                message = "Upload all required documents before submitting: "
-                        + String.join(", ", evaluation.missingDocuments());
-            } else if ("NEEDS_MORE_INFORMATION".equals(evaluation.eligibilityStatus())) {
-                message = "Complete the missing eligibility information before submitting.";
-            } else {
-                message = "This application does not meet the mandatory eligibility criteria.";
-            }
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, message);
-        }
         if (application.getReferenceNumber() == null) {
             application.setReferenceNumber("APP-" + java.time.Year.now().getValue() + "-" + String.format("%06d", application.getId()));
         }
         if (application.getSubmittedAt() == null) {
             application.setSubmittedAt(LocalDateTime.now());
         }
+
+        String outcome = evaluation.eligibilityStatus();
+        User actor = getUser(email);
+
+        if ("INELIGIBLE".equals(outcome)) {
+            application.setStatus(GrantApplicationStatus.INELIGIBLE);
+            GrantApplication saved = persistApplication(application);
+            recordStatusHistory(saved.getId(), previousStatus, GrantApplicationStatus.INELIGIBLE,
+                    "INELIGIBLE", actor, evaluation.explanation());
+            return toResponse(saved);
+        }
+        if ("NOT_ELIGIBLE_SCORE".equals(outcome)) {
+            application.setStatus(GrantApplicationStatus.NOT_ELIGIBLE_SCORE);
+            GrantApplication saved = persistApplication(application);
+            recordStatusHistory(saved.getId(), previousStatus, GrantApplicationStatus.NOT_ELIGIBLE_SCORE,
+                    "NOT_ELIGIBLE_SCORE", actor, evaluation.explanation());
+            return toResponse(saved);
+        }
+        if ("DOCUMENTS_PENDING".equals(outcome)) {
+            application.setStatus(GrantApplicationStatus.DOCUMENTS_PENDING);
+            GrantApplication saved = persistApplication(application);
+            recordStatusHistory(saved.getId(), previousStatus, GrantApplicationStatus.DOCUMENTS_PENDING,
+                    "DOCUMENTS_PENDING", actor, evaluation.explanation());
+            return toResponse(saved);
+        }
+        if (!"READY_FOR_VERIFICATION".equals(outcome) && !"ELIGIBLE".equals(outcome)) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    evaluation.explanation() != null
+                            ? evaluation.explanation()
+                            : "Application eligibility could not be verified.");
+        }
+
+        if (previousStatus != GrantApplicationStatus.READY_FOR_VERIFICATION) {
+            recordStatusHistory(application.getId(), previousStatus, GrantApplicationStatus.READY_FOR_VERIFICATION,
+                    "READY_FOR_VERIFICATION", actor, "All three eligibility levels passed.");
+            previousStatus = GrantApplicationStatus.READY_FOR_VERIFICATION;
+        }
         GrantApplication submitted = verificationWorkflowService.submit(application, email);
         String action = previousStatus == GrantApplicationStatus.NEEDS_CORRECTION
                 ? "RESUBMITTED" : "SUBMITTED";
         recordStatusHistory(submitted.getId(), previousStatus, submitted.getStatus(),
-                action, getUser(email), action.equals("RESUBMITTED")
+                action, actor, action.equals("RESUBMITTED")
                         ? "Beneficiary resubmitted the corrected application."
-                        : "Beneficiary submitted the application.");
+                        : "Beneficiary submitted the application for officer verification.");
         return toResponse(submitted);
     }
 
@@ -371,10 +424,12 @@ public class GrantApplicationService {
         GrantApplication application = findApplicationForUpdate(applicationId);
         requireOwner(application, email);
         if (application.getStatus() != GrantApplicationStatus.DRAFT
+                && application.getStatus() != GrantApplicationStatus.DOCUMENTS_PENDING
+                && application.getStatus() != GrantApplicationStatus.READY_FOR_VERIFICATION
                 && application.getStatus() != GrantApplicationStatus.NEEDS_CORRECTION) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Documents can only be uploaded to a draft or returned application.");
+                    "Documents can only be uploaded to a draft, document-pending, ready, or returned application.");
         }
         if (file == null || file.isEmpty()) {
             throw new ResponseStatusException(
@@ -389,29 +444,27 @@ public class GrantApplicationService {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "An application can include at most 20 documents.");
         }
+        java.util.Set<String> requiredDocs = resolveRequiredDocumentsForApplication(application);
+        String normalizedDocType = validateAndNormalizeDocumentType(documentType, requiredDocs);
         String contentType = validateDocument(file);
         try {
+            User uploader = getUser(email);
             ApplicationDocument document = new ApplicationDocument();
             document.setApplication(application);
-            document.setUploadedBy(getUser(email));
+            document.setUploadedBy(uploader);
             document.setFileName(safeFileName(file.getOriginalFilename()));
             document.setContentType(contentType);
             document.setFileSize(file.getSize());
             document.setContent(file.getBytes());
-            if (documentType != null && !documentType.isBlank()) {
-                document.setDocumentType(documentType.trim());
+            if (normalizedDocType != null && !normalizedDocType.isBlank()) {
+                document.setDocumentType(normalizedDocType);
             }
             ApplicationDocument saved = documentRepository.save(document);
+            verifyDocumentAccessibility(saved, application, uploader);
 
             // Re-evaluate eligibility with updated documents
             List<ApplicationDocumentResponse> docs = documentRepository.findMetadataByApplicationId(applicationId);
-            application.setEligibilityEvaluation(eligibilityScoringService.evaluate(
-                    application.getId(),
-                    application.getScheme(),
-                    application.getBeneficiary(),
-                    application.getEligibilityAnswers(),
-                    docs));
-            applicationRepository.save(application);
+            reEvaluateAfterDocumentChange(application, docs, uploader);
 
             return toDocumentResponse(saved);
         } catch (IOException exception) {
@@ -433,13 +486,7 @@ public class GrantApplicationService {
 
         // Re-evaluate eligibility after document deletion
         List<ApplicationDocumentResponse> docs = documentRepository.findMetadataByApplicationId(applicationId);
-        application.setEligibilityEvaluation(eligibilityScoringService.evaluate(
-                application.getId(),
-                application.getScheme(),
-                application.getBeneficiary(),
-                application.getEligibilityAnswers(),
-                docs));
-        applicationRepository.save(application);
+        reEvaluateAfterDocumentChange(application, docs, getUser(email));
     }
 
     @Transactional(readOnly = true)
@@ -452,9 +499,20 @@ public class GrantApplicationService {
         List<EligibilityAnswer> answers = request.eligibilityAnswers() == null
                 ? List.of()
                 : request.eligibilityAnswers();
+        List<MandatoryRuleResponse> mandatoryResponses = request.mandatoryRuleResponses() == null
+                ? List.of()
+                : request.mandatoryRuleResponses();
         validateAnswers(scheme, answers);
-        return eligibilityScoringService.evaluate(
-                null, scheme, beneficiary, answers, List.of());
+        List<ApplicationDocumentResponse> previewDocs = request.uploadedDocumentTypes() == null
+                ? List.of()
+                : request.uploadedDocumentTypes().stream()
+                        .filter(t -> t != null && !t.isBlank())
+                        .map(t -> new ApplicationDocumentResponse(
+                                null, t.trim(), "application/pdf", 1L,
+                                beneficiary.getUser().getFullName(), LocalDateTime.now(), t.trim()))
+                        .toList();
+        return evaluateEligibility(
+                null, scheme, beneficiary, answers, mandatoryResponses, previewDocs);
     }
 
     @Transactional(readOnly = true)
@@ -527,10 +585,12 @@ public class GrantApplicationService {
 
     private void requireEditable(GrantApplication application) {
         if (application.getStatus() != GrantApplicationStatus.DRAFT
+                && application.getStatus() != GrantApplicationStatus.DOCUMENTS_PENDING
+                && application.getStatus() != GrantApplicationStatus.READY_FOR_VERIFICATION
                 && application.getStatus() != GrantApplicationStatus.NEEDS_CORRECTION) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Only a draft or returned application can be changed.");
+                    "Only a draft, document-pending, ready, or returned application can be changed.");
         }
     }
 
@@ -605,14 +665,15 @@ public class GrantApplicationService {
     }
 
     private void validateAnswers(Scheme scheme, List<EligibilityAnswer> answers) {
-        if (answers.size() > 5) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "At most five eligibility answers are allowed");
-        }
         java.util.Set<Long> answeredQuestionIds = new java.util.HashSet<>();
         for (EligibilityAnswer answer : answers) {
-            if (answer == null || answer.questionId() == null
-                    || answer.answer() == null || answer.answer().isBlank()) {
+            boolean hasMultiValues = answer != null
+                    && answer.selectedValues() != null
+                    && !answer.selectedValues().isEmpty();
+            boolean hasSingleAnswer = answer != null
+                    && answer.answer() != null
+                    && !answer.answer().isBlank();
+            if (answer == null || answer.questionId() == null || (!hasSingleAnswer && !hasMultiValues)) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST, "Eligibility answers need a question and answer");
             }
@@ -626,13 +687,156 @@ public class GrantApplicationService {
                     .orElseThrow(() -> new ResponseStatusException(
                             HttpStatus.BAD_REQUEST,
                             "An eligibility answer does not belong to this scheme"));
-            boolean answerIsConfigured = question.getAnswerOptions().stream()
-                    .anyMatch(option -> option.value().equals(answer.answer()));
-            if (!answerIsConfigured) {
+            String type = question.getQuestionType() == null
+                    ? "MULTIPLE_CHOICE"
+                    : question.getQuestionType().trim().toUpperCase(Locale.ROOT);
+            if ("NUMERIC_RANGE".equals(type)) {
+                try {
+                    new java.math.BigDecimal(answer.answer().trim());
+                } catch (NumberFormatException ex) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            "A numeric eligibility answer must be a valid number");
+                }
+            } else if ("MULTI_SELECT".equals(type)) {
+                List<String> selected = hasMultiValues
+                        ? answer.selectedValues()
+                        : java.util.Arrays.asList(answer.answer().split(","));
+                boolean allValid = selected.stream()
+                        .filter(s -> s != null && !s.isBlank())
+                        .allMatch(val -> question.getAnswerOptions().stream()
+                                .anyMatch(option -> option.value().equalsIgnoreCase(val.trim())));
+                if (!allValid || selected.stream().noneMatch(s -> s != null && !s.isBlank())) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            "Selected multi-choice options must match configured options");
+                }
+            } else {
+                boolean answerIsConfigured = question.getAnswerOptions().stream()
+                        .anyMatch(option -> option.value().equalsIgnoreCase(answer.answer().trim()));
+                if (!answerIsConfigured) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            "An eligibility answer is not one of the configured options");
+                }
+            }
+        }
+    }
+
+    private EligibilityEvaluationResult evaluateEligibility(
+            Long applicationId,
+            Scheme scheme,
+            Beneficiary beneficiary,
+            List<EligibilityAnswer> answers,
+            List<MandatoryRuleResponse> mandatoryRuleResponses,
+            List<ApplicationDocumentResponse> docs) {
+        if (mandatoryRuleResponses == null || mandatoryRuleResponses.isEmpty()) {
+            return eligibilityScoringService.evaluate(
+                    applicationId, scheme, beneficiary, answers, docs);
+        }
+        return eligibilityScoringService.evaluate(
+                applicationId, scheme, beneficiary, answers, mandatoryRuleResponses, docs);
+    }
+
+    private java.util.Set<String> resolveRequiredDocumentsForApplication(GrantApplication application) {
+        if ((application.getStatus() == GrantApplicationStatus.DOCUMENTS_PENDING
+                || application.getStatus() == GrantApplicationStatus.READY_FOR_VERIFICATION)
+                && application.getEligibilityEvaluation() != null
+                && application.getEligibilityEvaluation().schemeSnapshot() != null
+                && application.getEligibilityEvaluation().schemeSnapshot().requiredDocuments() != null) {
+            return application.getEligibilityEvaluation().schemeSnapshot().requiredDocuments();
+        }
+        return application.getScheme().getRequiredDocuments() == null
+                ? java.util.Set.of()
+                : application.getScheme().getRequiredDocuments();
+    }
+
+    private String validateAndNormalizeDocumentType(
+            String documentType,
+            java.util.Set<String> requiredDocs) {
+        if (documentType == null || documentType.isBlank()) {
+            if (requiredDocs != null && !requiredDocs.isEmpty()) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "An eligibility answer is not one of the configured options");
+                        "Select a document type matching the scheme's required documents.");
             }
+            return null;
+        }
+        String trimmed = documentType.trim();
+        if (trimmed.length() > 100) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Document type must be at most 100 characters.");
+        }
+        if (requiredDocs != null && !requiredDocs.isEmpty()) {
+            for (String required : requiredDocs) {
+                if (required != null && required.trim().equalsIgnoreCase(trimmed)) {
+                    return required.trim();
+                }
+            }
+            if (!"Other Supporting Document".equalsIgnoreCase(trimmed)
+                    && !"Supporting Document".equalsIgnoreCase(trimmed)) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Document type \"" + trimmed + "\" is not a recognized required document type for this scheme.");
+            }
+        }
+        return trimmed;
+    }
+
+    private void verifyDocumentAccessibility(
+            ApplicationDocument saved,
+            GrantApplication application,
+            User uploader) {
+        if (saved == null || saved.getId() == null
+                || saved.getApplication() == null
+                || !saved.getApplication().getId().equals(application.getId())
+                || saved.getUploadedBy() == null
+                || !saved.getUploadedBy().getId().equals(uploader.getId())
+                || saved.getContent() == null
+                || saved.getContent().length == 0
+                || saved.getFileSize() <= 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Uploaded document failed integrity or accessibility verification.");
+        }
+    }
+
+    private void reEvaluateAfterDocumentChange(
+            GrantApplication application,
+            List<ApplicationDocumentResponse> docs,
+            User actor) {
+        GrantApplicationStatus previousStatus = application.getStatus();
+        EligibilityEvaluationResult evaluation;
+        if ((previousStatus == GrantApplicationStatus.DOCUMENTS_PENDING
+                || previousStatus == GrantApplicationStatus.READY_FOR_VERIFICATION)
+                && application.getEligibilityEvaluation() != null
+                && application.getEligibilityEvaluation().schemeSnapshot() != null) {
+            evaluation = eligibilityScoringService.reEvaluateDocumentsFromSnapshot(
+                    application.getEligibilityEvaluation(), docs);
+            if ("READY_FOR_VERIFICATION".equals(evaluation.eligibilityStatus())) {
+                application.setStatus(GrantApplicationStatus.READY_FOR_VERIFICATION);
+            } else if ("DOCUMENTS_PENDING".equals(evaluation.eligibilityStatus())) {
+                application.setStatus(GrantApplicationStatus.DOCUMENTS_PENDING);
+            }
+        } else {
+            evaluation = evaluateEligibility(
+                    application.getId(),
+                    application.getScheme(),
+                    application.getBeneficiary(),
+                    application.getEligibilityAnswers(),
+                    application.getMandatoryRuleResponses(),
+                    docs);
+        }
+        application.setEligibilityEvaluation(evaluation);
+        applicationRepository.save(application);
+        if (previousStatus != application.getStatus()) {
+            recordStatusHistory(
+                    application.getId(),
+                    previousStatus,
+                    application.getStatus(),
+                    application.getStatus().name(),
+                    actor,
+                    evaluation.explanation());
         }
     }
 
@@ -694,7 +898,8 @@ public class GrantApplicationService {
                 application.getEligibilityEvaluation() == null
                         ? null
                         : application.getEligibilityEvaluation().eligibilityThreshold(),
-                application.requiresStateApproval());
+                application.requiresStateApproval(),
+                application.getMandatoryRuleResponses());
     }
 
     private VerificationHistoryResponse toHistoryResponse(ApplicationVerification item) {
