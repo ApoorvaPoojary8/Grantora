@@ -11,6 +11,12 @@ export const getMyApplications = () => api.get(`${API_URL}/me`);
 
 export const getApplicationById = (id) => api.get(`${API_URL}/${id}`);
 
+export const getApplicationByReference = (referenceNumber) =>
+  api.get(`${API_URL}/reference/${encodeURIComponent(referenceNumber)}`);
+
+export const checkEligibility = (data) =>
+  api.post(`${API_URL}/check-eligibility`, data);
+
 export const createApplication = (data) => api.post(API_URL, data);
 
 export const updateApplication = (id, data) =>
@@ -46,13 +52,19 @@ export const assignApplicationOfficer = (id, officerId) =>
 export const getDisbursementEligibleApplications = (params) =>
   api.get(`${API_URL}/disbursement/eligible`, { params });
 
-export const uploadApplicationDocument = (id, file) => {
+export const uploadApplicationDocument = (id, file, documentType) => {
   const body = new FormData();
   body.append("file", file);
+  if (documentType) {
+    body.append("documentType", documentType);
+  }
   return api.post(`${API_URL}/${id}/documents`, body, {
     headers: { "Content-Type": "multipart/form-data" },
   });
 };
+
+export const deleteApplicationDocument = (applicationId, documentId) =>
+  api.delete(`${API_URL}/${applicationId}/documents/${documentId}`);
 
 export const downloadApplicationDocument = (applicationId, documentId) =>
   api.get(`${API_URL}/${applicationId}/documents/${documentId}`, {

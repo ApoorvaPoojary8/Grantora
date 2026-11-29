@@ -67,7 +67,7 @@ public class SecurityConfig {
                     .hasRole("BENEFICIARY")
                 .requestMatchers(HttpMethod.POST, "/api/applications/*/withdraw")
                     .hasRole("BENEFICIARY")
-                .requestMatchers(HttpMethod.DELETE, "/api/applications/*")
+                .requestMatchers(HttpMethod.DELETE, "/api/applications/**")
                     .hasRole("BENEFICIARY")
                 .requestMatchers(HttpMethod.POST, "/api/applications/*/decision")
                     .hasAnyRole("ADMIN", "OFFICER")

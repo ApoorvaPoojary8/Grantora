@@ -31,6 +31,8 @@ public interface GrantApplicationRepository
 
     List<GrantApplication> findByBeneficiary_IdOrderByIdDesc(Long beneficiaryId);
 
+    Optional<GrantApplication> findByReferenceNumber(String referenceNumber);
+
     List<GrantApplication> findByScheme_IdOrderByIdDesc(Long schemeId);
 
     List<GrantApplication> findByAssignedOfficer_IdAndStatusInOrderByIdDesc(

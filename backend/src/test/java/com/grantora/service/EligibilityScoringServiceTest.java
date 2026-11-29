@@ -1,5 +1,6 @@
 package com.grantora.service;
 
+import com.grantora.dto.ApplicationDocumentResponse;
 import com.grantora.dto.EligibilityAnswer;
 import com.grantora.dto.EligibilityEvaluationResult;
 import com.grantora.entity.AnswerOptionListConverter;
@@ -13,11 +14,12 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 
 class EligibilityScoringServiceTest {
 
@@ -130,6 +132,85 @@ class EligibilityScoringServiceTest {
                 answerConverter.convertToDatabaseColumn(answers)));
         assertEquals(options, optionConverter.convertToEntityAttribute(
                 optionConverter.convertToDatabaseColumn(options)));
+    }
+
+    @Test
+    void missingRequiredDocumentsProducesDocumentsPending() throws Exception {
+        Scheme scheme = configuredScheme();
+        scheme.setRequiredDocuments(Set.of("Aadhaar Card", "Income Certificate"));
+        Beneficiary beneficiary = completeBeneficiary();
+        List<EligibilityAnswer> answers = List.of(
+                answer(1, "YES"), answer(2, "YES"), answer(3, "YES"), answer(4, "YES"), answer(5, "YES"));
+
+        List<ApplicationDocumentResponse> uploaded = List.of(
+                new ApplicationDocumentResponse(1L, "aadhaar.pdf", "application/pdf", 1024L, "User", LocalDateTime.now(), "Aadhaar Card"));
+
+        EligibilityEvaluationResult result = scoringService.evaluate(
+                55L, scheme, beneficiary, answers, uploaded, today);
+
+        assertEquals("DOCUMENTS_PENDING", result.eligibilityStatus());
+        assertEquals(1, result.missingDocuments().size());
+        assertTrue(result.missingDocuments().contains("Income Certificate"));
+    }
+
+    @Test
+    void allRequiredDocumentsProvidedProducesReadyForVerification() throws Exception {
+        Scheme scheme = configuredScheme();
+        scheme.setRequiredDocuments(Set.of("Aadhaar Card", "Income Certificate"));
+        Beneficiary beneficiary = completeBeneficiary();
+        List<EligibilityAnswer> answers = List.of(
+                answer(1, "YES"), answer(2, "YES"), answer(3, "YES"), answer(4, "YES"), answer(5, "YES"));
+
+        List<ApplicationDocumentResponse> uploaded = List.of(
+                new ApplicationDocumentResponse(1L, "aadhaar.pdf", "application/pdf", 1024L, "User", LocalDateTime.now(), "Aadhaar Card"),
+                new ApplicationDocumentResponse(2L, "income.pdf", "application/pdf", 2048L, "User", LocalDateTime.now(), "Income Certificate"));
+
+        EligibilityEvaluationResult result = scoringService.evaluate(
+                56L, scheme, beneficiary, answers, uploaded, today);
+
+        assertEquals("READY_FOR_VERIFICATION", result.eligibilityStatus());
+        assertTrue(result.missingDocuments().isEmpty());
+        assertNotNull(result.schemeSnapshot());
+        assertEquals(new BigDecimal("80"), result.schemeSnapshot().eligibilityThreshold());
+    }
+
+    @Test
+    void weightedScoringCalculatesConfiguredPointsAccurately() throws Exception {
+        Scheme scheme = new Scheme();
+        scheme.setMinimumAge(18);
+        scheme.setMaximumAge(60);
+        scheme.setMaximumAnnualIncome(new BigDecimal("150000"));
+        scheme.setEligibleCategories(Set.of("GENERAL"));
+        scheme.setEligibilityThreshold(new BigDecimal("60.00"));
+
+        // Weights: 25, 20, 25, 15, 15 = 100 total points
+        List<SchemeEligibilityQuestion> questions = new ArrayList<>();
+        int[] weights = {25, 20, 25, 15, 15};
+        for (long i = 1; i <= 5; i++) {
+            SchemeEligibilityQuestion q = new SchemeEligibilityQuestion();
+            setQuestionId(q, i);
+            q.setQuestionText("Criterion " + i);
+            q.setQuestionType("YES_NO");
+            q.setRequired(true);
+            q.setAnswerOptions(List.of(
+                    new SchemeEligibilityQuestion.AnswerOption("YES", "Yes", BigDecimal.valueOf(weights[(int)i - 1]), true),
+                    new SchemeEligibilityQuestion.AnswerOption("NO", "No", BigDecimal.ZERO, false)));
+            questions.add(q);
+        }
+        scheme.setEligibilityQuestions(questions);
+
+        Beneficiary beneficiary = completeBeneficiary();
+        // Answers: Q1: 25, Q2: 20, Q3: 0, Q4: 15, Q5: 0 -> total 60 points out of 100
+        List<EligibilityAnswer> answers = List.of(
+                answer(1, "YES"), answer(2, "YES"), answer(3, "NO"), answer(4, "YES"), answer(5, "NO"));
+
+        EligibilityEvaluationResult result = scoringService.evaluate(
+                57L, scheme, beneficiary, answers, today);
+
+        assertEquals(new BigDecimal("60.00"), result.scoreOutOf100());
+        assertEquals(new BigDecimal("60"), result.pointsEarned());
+        assertEquals(new BigDecimal("100"), result.maximumAvailablePoints());
+        assertEquals("ELIGIBLE", result.eligibilityStatus());
     }
 
     private Scheme configuredScheme() throws Exception {

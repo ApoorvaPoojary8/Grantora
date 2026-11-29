@@ -8,5 +8,16 @@ public record ApplicationDocumentResponse(
         String contentType,
         long fileSize,
         String uploadedBy,
-        LocalDateTime uploadedAt
-) {}
+        LocalDateTime uploadedAt,
+        String documentType
+) {
+    public ApplicationDocumentResponse(
+            Long id,
+            String fileName,
+            String contentType,
+            long fileSize,
+            String uploadedBy,
+            LocalDateTime uploadedAt) {
+        this(id, fileName, contentType, fileSize, uploadedBy, uploadedAt, null);
+    }
+}

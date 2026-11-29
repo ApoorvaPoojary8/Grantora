@@ -164,13 +164,38 @@ public class GrantApplicationController {
         return applicationService.getDisbursementEligibleApplications(pageable);
     }
 
+    @PostMapping("/check-eligibility")
+    public com.grantora.dto.EligibilityEvaluationResult checkEligibility(
+            Authentication authentication,
+            @Valid @RequestBody com.grantora.dto.EligibilityCheckRequest request) {
+        return applicationService.checkEligibility(authentication.getName(), request);
+    }
+
+    @GetMapping("/reference/{referenceNumber}")
+    public GrantApplicationResponse getApplicationByReference(
+            @PathVariable String referenceNumber,
+            Authentication authentication) {
+        return applicationService.getApplicationByReference(
+                referenceNumber, authentication.getName(), hasRole(authentication, "ROLE_ADMIN"));
+    }
+
     @PostMapping(value = "/{id}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public ApplicationDocumentResponse addDocument(
             @PathVariable Long id,
             Authentication authentication,
-            @RequestPart("file") MultipartFile file) {
-        return applicationService.addDocument(id, authentication.getName(), file);
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(value = "documentType", required = false) String documentType) {
+        return applicationService.addDocument(id, authentication.getName(), file, documentType);
+    }
+
+    @DeleteMapping("/{id}/documents/{documentId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteDocument(
+            @PathVariable Long id,
+            @PathVariable Long documentId,
+            Authentication authentication) {
+        applicationService.deleteDocument(id, documentId, authentication.getName());
     }
 
     @GetMapping("/{id}/documents/{documentId}")

@@ -12,7 +12,7 @@ public interface ApplicationDocumentRepository
         extends JpaRepository<ApplicationDocument, Long> {
     @Query("""
             select new com.grantora.dto.ApplicationDocumentResponse(
-                d.id, d.fileName, d.contentType, d.fileSize, d.uploadedBy.fullName, d.uploadedAt)
+                d.id, d.fileName, d.contentType, d.fileSize, d.uploadedBy.fullName, d.uploadedAt, d.documentType)
             from ApplicationDocument d
             where d.application.id = :applicationId
             order by d.uploadedAt asc
