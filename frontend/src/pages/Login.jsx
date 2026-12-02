@@ -1,9 +1,12 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate, Link } from "react-router-dom";
+import LanguageSwitcher from "../components/LanguageSwitcher";
 import api from "../services/api";
 import "../styles/Login.css";
 
 function Login() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState({
@@ -47,12 +50,11 @@ function Login() {
           navigate("/beneficiary-dashboard");
           break;
         default:
-          setError("Unknown user role");
+          setError(t("auth.unknownRole"));
       }
     } catch (err) {
       setError(
-        err.response?.data?.message ||
-          "Invalid email or password. Please try again."
+        err.response?.data?.message || t("auth.invalidCredentials")
       );
     } finally {
       setLoading(false);
@@ -62,37 +64,40 @@ function Login() {
   return (
     <div className="login-container">
       <form className="login-form" onSubmit={handleSubmit}>
-        <h1>Grantora</h1>
-        <p>Sign in to your account</p>
+        <div className="login-form__topbar">
+          <LanguageSwitcher variant="compact" />
+        </div>
+        <h1>{t("common.brandName")}</h1>
+        <p>{t("auth.loginSubtitle")}</p>
 
         {error && <div className="error-message">{error}</div>}
 
-        <label>Email</label>
+        <label>{t("auth.email")}</label>
         <input
           type="email"
           name="email"
-          placeholder="Enter your email"
+          placeholder={t("auth.emailPlaceholder")}
           value={formData.email}
           onChange={handleChange}
           required
         />
 
-        <label>Password</label>
+        <label>{t("auth.password")}</label>
         <input
           type="password"
           name="password"
-          placeholder="Enter your password"
+          placeholder={t("auth.passwordPlaceholder")}
           value={formData.password}
           onChange={handleChange}
           required
         />
 
         <button type="submit" disabled={loading}>
-          {loading ? "Logging in..." : "Login"}
+          {loading ? t("auth.loggingIn") : t("auth.loginButton")}
         </button>
 
         <p>
-          Don't have an account? <Link to="/register">Register</Link>
+          {t("auth.noAccount")} <Link to="/register">{t("auth.registerLink")}</Link>
         </p>
       </form>
     </div>

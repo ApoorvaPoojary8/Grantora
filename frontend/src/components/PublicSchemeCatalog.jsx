@@ -1,14 +1,18 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, BadgeCheck, CircleDollarSign, Eye, RefreshCw } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
+import { getActiveLocale } from "../i18n/helpers";
 import { getSchemes } from "../services/schemeService";
 
 function PublicSchemeCatalog({ limit }) {
+  const { t, i18n } = useTranslation();
   const [schemes, setSchemes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorStatus, setErrorStatus] = useState(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedId = searchParams.get("schemeId");
+  const locale = getActiveLocale(i18n.language);
 
   const loadSchemes = async () => {
     setLoading(true);
@@ -36,7 +40,7 @@ function PublicSchemeCatalog({ limit }) {
   if (loading) {
     return (
       <div className="public-schemes__state" role="status">
-        Loading available schemes…
+        {t("public.catalog.loading")}
       </div>
     );
   }
@@ -47,13 +51,13 @@ function PublicSchemeCatalog({ limit }) {
       <div className="public-schemes__state public-schemes__state--error" role="status">
         <p>
           {needsSignIn
-            ? "Scheme listings require sign-in with the current access settings."
-            : "Scheme listings are temporarily unavailable. Please try again later."}
+            ? t("public.catalog.signInRequired")
+            : t("public.catalog.unavailable")}
         </p>
         <div className="public-schemes__state-actions">
           {needsSignIn && (
             <Link className="public-button public-button--primary public-button--small" to="/login">
-              Login to continue
+              {t("public.catalog.loginToContinue")}
             </Link>
           )}
           <button
@@ -61,7 +65,7 @@ function PublicSchemeCatalog({ limit }) {
             type="button"
             onClick={loadSchemes}
           >
-            <RefreshCw size={15} aria-hidden="true" /> Try again
+            <RefreshCw size={15} aria-hidden="true" /> {t("common.tryAgain")}
           </button>
         </div>
       </div>
@@ -71,8 +75,8 @@ function PublicSchemeCatalog({ limit }) {
   if (visibleSchemes.length === 0) {
     return (
       <div className="public-schemes__state">
-        <p>There are no active schemes to display right now.</p>
-        <span>Check back later or sign in to explore available opportunities.</span>
+        <p>{t("public.catalog.emptyTitle")}</p>
+        <span>{t("public.catalog.emptySubtitle")}</span>
       </div>
     );
   }
@@ -88,16 +92,20 @@ function PublicSchemeCatalog({ limit }) {
                 <span className="public-scheme-card__icon">
                   <BadgeCheck size={20} aria-hidden="true" />
                 </span>
-                <span className="public-scheme-card__status">Active scheme</span>
+                <span className="public-scheme-card__status">
+                  {t("public.catalog.activeBadge")}
+                </span>
               </div>
               <h3>{scheme.schemeName}</h3>
-              <p>{scheme.description || "Scheme details are available after opening this listing."}</p>
+              <p>{scheme.description || t("public.catalog.defaultDesc")}</p>
               <div className="public-scheme-card__amount">
                 <CircleDollarSign size={17} aria-hidden="true" />
                 <span>
                   {scheme.maximumGrantAmount == null
-                    ? "Grant amount not specified"
-                    : `Up to ₹${Number(scheme.maximumGrantAmount).toLocaleString("en-IN")}`}
+                    ? t("public.catalog.amountNotSpecified")
+                    : t("public.catalog.upToAmount", {
+                        amount: Number(scheme.maximumGrantAmount).toLocaleString(locale),
+                      })}
                 </span>
               </div>
               <button
@@ -115,7 +123,7 @@ function PublicSchemeCatalog({ limit }) {
                 }}
               >
                 <Eye size={16} aria-hidden="true" />
-                {isSelected ? "Hide details" : "View Scheme"}
+                {isSelected ? t("public.catalog.hideDetails") : t("public.catalog.viewScheme")}
                 <ArrowRight
                   className={isSelected ? "is-rotated" : ""}
                   size={15}
@@ -124,21 +132,29 @@ function PublicSchemeCatalog({ limit }) {
               </button>
               {isSelected && (
                 <div className="public-scheme-card__details">
-                  <h4>Eligibility overview</h4>
+                  <h4>{t("public.catalog.eligibilityOverview")}</h4>
                   <p>
-                    Age: {scheme.minimumAge ?? "Not specified"}–{scheme.maximumAge ?? "Not specified"}
+                    {t("public.catalog.ageRange", {
+                      min: scheme.minimumAge ?? t("common.notSpecified"),
+                      max: scheme.maximumAge ?? t("common.notSpecified"),
+                    })}
                   </p>
                   <p>
-                    Maximum annual income:{" "}
-                    {scheme.maximumAnnualIncome == null
-                      ? "Not specified"
-                      : `₹${Number(scheme.maximumAnnualIncome).toLocaleString("en-IN")}`}
+                    {t("public.catalog.maxAnnualIncome", {
+                      value:
+                        scheme.maximumAnnualIncome == null
+                          ? t("common.notSpecified")
+                          : `₹${Number(scheme.maximumAnnualIncome).toLocaleString(locale)}`,
+                    })}
                   </p>
                   <p>
-                    Eligible categories:{" "}
-                    {(scheme.eligibleCategories || []).join(", ") || "Not specified"}
+                    {t("public.catalog.eligibleCategories", {
+                      value:
+                        (scheme.eligibleCategories || []).join(", ") ||
+                        t("common.notSpecified"),
+                    })}
                   </p>
-                  <Link to="/login">Sign in to apply</Link>
+                  <Link to="/login">{t("public.catalog.signInToApply")}</Link>
                 </div>
               )}
             </article>
@@ -148,7 +164,7 @@ function PublicSchemeCatalog({ limit }) {
       {limit && schemes.length > limit && (
         <div className="public-schemes__all">
           <Link className="public-button public-button--outline" to="/schemes">
-            Explore all schemes <ArrowRight size={16} aria-hidden="true" />
+            {t("public.schemesSection.exploreAll")} <ArrowRight size={16} aria-hidden="true" />
           </Link>
         </div>
       )}

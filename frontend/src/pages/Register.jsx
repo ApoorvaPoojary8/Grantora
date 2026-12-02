@@ -1,10 +1,12 @@
-
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
+import LanguageSwitcher from "../components/LanguageSwitcher";
 import api from "../services/api";
 import "../styles/Login.css";
 
 function Register() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState({
@@ -34,15 +36,14 @@ function Register() {
     try {
       await api.post("/auth/register", formData);
 
-      setSuccess("Registration successful! Redirecting to login...");
+      setSuccess(t("auth.registerSuccess"));
 
       setTimeout(() => {
         navigate("/login");
       }, 1500);
     } catch (err) {
       setError(
-        err.response?.data?.message ||
-          "Registration failed. Please check your details."
+        err.response?.data?.message || t("auth.registerError")
       );
     } finally {
       setLoading(false);
@@ -52,8 +53,11 @@ function Register() {
   return (
     <div className="login-container">
       <form className="login-form" onSubmit={handleSubmit}>
-        <h1>Grantora</h1>
-        <p>Create your beneficiary account</p>
+        <div className="login-form__topbar">
+          <LanguageSwitcher variant="compact" />
+        </div>
+        <h1>{t("common.brandName")}</h1>
+        <p>{t("auth.registerSubtitle")}</p>
 
         {error && <div className="error-message">{error}</div>}
         {success && (
@@ -69,41 +73,41 @@ function Register() {
           </div>
         )}
 
-        <label>Full Name</label>
+        <label>{t("auth.fullName")}</label>
         <input
           type="text"
           name="fullName"
-          placeholder="Enter your full name"
+          placeholder={t("auth.fullNamePlaceholder")}
           value={formData.fullName}
           onChange={handleChange}
           required
         />
 
-        <label>Email</label>
+        <label>{t("auth.email")}</label>
         <input
           type="email"
           name="email"
-          placeholder="Enter your email"
+          placeholder={t("auth.emailPlaceholder")}
           value={formData.email}
           onChange={handleChange}
           required
         />
 
-        <label>Phone</label>
+        <label>{t("auth.phone")}</label>
         <input
           type="tel"
           name="phone"
-          placeholder="Enter your phone number"
+          placeholder={t("auth.phonePlaceholder")}
           value={formData.phone}
           onChange={handleChange}
           required
         />
 
-        <label>Password</label>
+        <label>{t("auth.password")}</label>
         <input
           type="password"
           name="password"
-          placeholder="Create a password"
+          placeholder={t("auth.createPasswordPlaceholder")}
           value={formData.password}
           onChange={handleChange}
           minLength={8}
@@ -111,11 +115,11 @@ function Register() {
         />
 
         <button type="submit" disabled={loading}>
-          {loading ? "Registering..." : "Register"}
+          {loading ? t("auth.registering") : t("auth.registerButton")}
         </button>
 
         <p>
-          Already have an account? <Link to="/login">Login</Link>
+          {t("auth.haveAccount")} <Link to="/login">{t("auth.loginLink")}</Link>
         </p>
       </form>
     </div>

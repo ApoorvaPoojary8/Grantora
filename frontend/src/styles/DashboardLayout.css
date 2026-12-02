@@ -94,17 +94,26 @@
   min-height: 44px;
   align-items: center;
   gap: 12px;
-  padding: 0 12px;
+  padding: 8px 12px;
   overflow: hidden;
   border-radius: 9px;
   color: var(--sidebar-muted);
   font-size: 0.86rem;
   font-weight: 550;
+  line-height: 1.35;
   text-decoration: none;
-  white-space: nowrap;
   transition:
     background 150ms ease,
     color 150ms ease;
+}
+
+.dashboard-sidebar__link svg {
+  flex: 0 0 auto;
+}
+
+.dashboard-sidebar__link-label {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .dashboard-sidebar__link:hover {
@@ -293,7 +302,8 @@
 }
 
 .dashboard-topbar__actions {
-  gap: 20px;
+  gap: 14px;
+  flex-shrink: 0;
 }
 
 .dashboard-notifications {

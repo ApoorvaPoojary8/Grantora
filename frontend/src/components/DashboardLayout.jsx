@@ -1,32 +1,46 @@
 import { useEffect, useState } from "react";
 import { Bell, ChevronLeft, Menu, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import {
   Link,
   NavLink,
   Outlet,
   useLocation,
 } from "react-router-dom";
+import LanguageSwitcher from "./LanguageSwitcher";
 import LogoutButton from "./LogoutButton";
 import {
   dashboardNavigation,
   roleLabels,
 } from "./dashboardNavigation";
+import { translateRole } from "../i18n/helpers";
 import "../styles/DashboardLayout.css";
 import api from "../services/api";
 
 function DashboardLayout({ role }) {
+  const { t } = useTranslation();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationData, setNotificationData] = useState({ unreadCount: 0, items: [] });
-  useEffect(() => { api.get("/workflow/notifications").then(({ data }) => setNotificationData(data)).catch(() => {}); }, []);
+
+  useEffect(() => {
+    api
+      .get("/workflow/notifications")
+      .then(({ data }) => setNotificationData(data))
+      .catch(() => {});
+  }, []);
+
   const location = useLocation();
   const navigation = dashboardNavigation[role] || [];
   const currentPage = navigation.find(
     (item) => item.path === location.pathname
   );
-  const title = currentPage?.label || "Dashboard";
-  const fullName = localStorage.getItem("fullName") || roleLabels[role];
+  const translatedRole = translateRole(t, role) || roleLabels[role];
+  const title = currentPage
+    ? t(currentPage.labelKey, { defaultValue: currentPage.label })
+    : t("nav.dashboard");
+  const fullName = localStorage.getItem("fullName") || translatedRole;
   const email = localStorage.getItem("email") || "";
   const initials = fullName
     .split(/\s+/)
@@ -35,7 +49,7 @@ function DashboardLayout({ role }) {
     .map((part) => part[0].toUpperCase())
     .join("");
   const notificationPath = navigation.find(
-    (item) => item.label === "Notifications"
+    (item) => item.key === "notifications"
   )?.path;
 
   const closeMobileSidebar = () => setMobileSidebarOpen(false);
@@ -48,52 +62,55 @@ function DashboardLayout({ role }) {
         <button
           className="dashboard-shell__scrim"
           type="button"
-          aria-label="Close navigation menu"
+          aria-label={t("nav.closeMenu")}
           onClick={closeMobileSidebar}
         />
       )}
 
       <aside
         className={`dashboard-sidebar${mobileSidebarOpen ? " dashboard-sidebar--open" : ""}`}
-        aria-label={`${roleLabels[role]} navigation`}
+        aria-label={t("nav.navigationAria", { role: translatedRole })}
       >
         <div className="dashboard-sidebar__brand-row">
           <Link
             className="dashboard-sidebar__brand"
-            to={dashboardNavigation[role][0].path}
+            to={navigation[0]?.path || "/"}
             onClick={closeMobileSidebar}
-            aria-label="Grantora dashboard"
+            aria-label={t("nav.dashboardAria")}
           >
             <span className="dashboard-sidebar__brand-mark">G</span>
-            <span className="dashboard-sidebar__brand-name">Grantora</span>
+            <span className="dashboard-sidebar__brand-name">{t("common.brandName")}</span>
           </Link>
           <button
             className="dashboard-sidebar__mobile-close"
             type="button"
-            aria-label="Close navigation menu"
+            aria-label={t("nav.closeMenu")}
             onClick={closeMobileSidebar}
           >
             <X size={20} />
           </button>
         </div>
 
-        <div className="dashboard-sidebar__section-label">WORKSPACE</div>
+        <div className="dashboard-sidebar__section-label">{t("nav.workspace")}</div>
         <nav className="dashboard-sidebar__nav">
-          {navigation.map(({ label, path, icon: Icon }) => (
-            <NavLink
-              key={path}
-              to={path}
-              end
-              title={sidebarCollapsed ? label : undefined}
-              className={({ isActive }) =>
-                `dashboard-sidebar__link${isActive ? " dashboard-sidebar__link--active" : ""}`
-              }
-              onClick={closeMobileSidebar}
-            >
-              <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
-              <span className="dashboard-sidebar__link-label">{label}</span>
-            </NavLink>
-          ))}
+          {navigation.map(({ key, labelKey, label, path, icon: Icon }) => {
+            const itemLabel = t(labelKey, { defaultValue: label });
+            return (
+              <NavLink
+                key={key || path}
+                to={path}
+                end
+                title={sidebarCollapsed ? itemLabel : undefined}
+                className={({ isActive }) =>
+                  `dashboard-sidebar__link${isActive ? " dashboard-sidebar__link--active" : ""}`
+                }
+                onClick={closeMobileSidebar}
+              >
+                <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+                <span className="dashboard-sidebar__link-label">{itemLabel}</span>
+              </NavLink>
+            );
+          })}
         </nav>
 
         <div className="dashboard-sidebar__footer">
@@ -103,7 +120,7 @@ function DashboardLayout({ role }) {
             </span>
             <span className="dashboard-sidebar__user-copy">
               <strong>{fullName}</strong>
-              <span>{roleLabels[role]}</span>
+              <span>{translatedRole}</span>
             </span>
           </div>
           <LogoutButton className="dashboard-sidebar__logout" />
@@ -117,7 +134,7 @@ function DashboardLayout({ role }) {
               className="dashboard-topbar__menu"
               type="button"
               aria-label={
-                mobileSidebarOpen ? "Close navigation menu" : "Open navigation menu"
+                mobileSidebarOpen ? t("nav.closeMenu") : t("nav.openMenu")
               }
               aria-expanded={mobileSidebarOpen}
               onClick={() => {
@@ -131,7 +148,7 @@ function DashboardLayout({ role }) {
               className="dashboard-topbar__collapse"
               type="button"
               aria-label={
-                sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
+                sidebarCollapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")
               }
               onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
             >
@@ -142,44 +159,67 @@ function DashboardLayout({ role }) {
             </button>
             <div>
               <span className="dashboard-topbar__eyebrow">
-                {roleLabels[role]}
+                {translatedRole}
               </span>
               <h1>{title}</h1>
             </div>
           </div>
 
           <div className="dashboard-topbar__actions">
+            <LanguageSwitcher variant="compact" />
+
             <div className="dashboard-notifications">
               <button
                 className="dashboard-notifications__button"
                 type="button"
-                aria-label="Notifications"
+                aria-label={t("nav.notificationsTitle")}
                 aria-expanded={notificationsOpen}
                 onClick={() => setNotificationsOpen((open) => !open)}
               >
                 <Bell size={19} />
-                {notificationData.unreadCount > 0 && <span className="notification-count">{notificationData.unreadCount}</span>}
+                {notificationData.unreadCount > 0 && (
+                  <span className="notification-count">{notificationData.unreadCount}</span>
+                )}
               </button>
               {notificationsOpen && (
                 <div
                   className="dashboard-notifications__panel"
                   role="status"
                 >
-                  <strong>Notifications</strong>
-                  {notificationData.items.slice(0, 5).map((item) => <button className="notification-item" key={item.id} onClick={() => api.post(`/workflow/notifications/${item.id}/read`).then(() => api.get("/workflow/notifications").then(({ data }) => setNotificationData(data)))}>{item.message}{!item.readAt && <small> • New</small>}</button>)}
-                  {notificationData.items.length === 0 && <p>No notifications yet.</p>}
+                  <strong>{t("nav.notificationsTitle")}</strong>
+                  {notificationData.items.slice(0, 5).map((item) => (
+                    <button
+                      className="notification-item"
+                      key={item.id}
+                      onClick={() =>
+                        api
+                          .post(`/workflow/notifications/${item.id}/read`)
+                          .then(() =>
+                            api
+                              .get("/workflow/notifications")
+                              .then(({ data }) => setNotificationData(data))
+                          )
+                      }
+                    >
+                      {item.message}
+                      {!item.readAt && <small> • {t("common.new")}</small>}
+                    </button>
+                  ))}
+                  {notificationData.items.length === 0 && (
+                    <p>{t("nav.noNotifications")}</p>
+                  )}
                   {notificationPath ? (
                     <>
-                      <p>View your latest updates and notifications.</p>
+                      <p>{t("nav.viewUpdates")}</p>
                       <Link
                         to={notificationPath}
                         onClick={() => setNotificationsOpen(false)}
                       >
-                        Open notifications
+                        {t("nav.openNotifications")}
                       </Link>
                     </>
                   ) : (
-                    <p>You’re all caught up. No new notifications.</p>
+                    <p>{t("nav.allCaughtUp")}</p>
                   )}
                 </div>
               )}
@@ -194,7 +234,7 @@ function DashboardLayout({ role }) {
               </span>
               <span className="dashboard-topbar__profile-copy">
                 <strong>{fullName}</strong>
-                <span>{email || roleLabels[role]}</span>
+                <span>{email || translatedRole}</span>
               </span>
             </div>
           </div>

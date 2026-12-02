@@ -67,7 +67,9 @@
 }
 
 .public-navbar__links {
-  gap: clamp(14px, 2.2vw, 29px);
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: clamp(12px, 1.8vw, 24px);
   margin-inline: auto;
 }
 

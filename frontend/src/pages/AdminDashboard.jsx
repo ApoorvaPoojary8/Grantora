@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   deleteBeneficiary,
   getBeneficiaries,
@@ -7,9 +8,15 @@ import {
   getBeneficiaryApplications,
 } from "../services/beneficiaryService";
 import api from "../services/api";
+import {
+  formatLocalizedDate,
+  formatLocalizedDateTime,
+  translateEnum,
+} from "../i18n/helpers";
 import "../styles/AdminDashboard.css";
 
 function AdminDashboard() {
+  const { t, i18n } = useTranslation();
   const [beneficiaries, setBeneficiaries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -44,7 +51,7 @@ function AdminDashboard() {
       setError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to load beneficiaries."
+          t("admin.loadError")
       );
     } finally {
       setLoading(false);
@@ -116,7 +123,7 @@ function AdminDashboard() {
       setDetailsError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to load beneficiary details."
+          t("admin.detailsLoadError")
       );
     } finally {
       setDetailsLoading(false);
@@ -129,7 +136,7 @@ function AdminDashboard() {
       setAppsError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to load application history for this beneficiary."
+          t("admin.appsLoadError")
       );
     } finally {
       setAppsLoading(false);
@@ -138,10 +145,10 @@ function AdminDashboard() {
 
   const handleToggleStatus = async (beneficiary) => {
     const nextActive = beneficiary.active === false ? true : false;
-    const actionLabel = nextActive ? "activate" : "deactivate";
-    const name = beneficiary.fullName || "this beneficiary";
+    const actionLabel = nextActive ? t("common.activate").toLowerCase() : t("common.deactivate").toLowerCase();
+    const name = beneficiary.fullName || t("admin.thisBeneficiary");
 
-    if (!window.confirm(`Are you sure you want to ${actionLabel} ${name}?`)) {
+    if (!window.confirm(t("admin.confirmToggleStatus", { action: actionLabel, name }))) {
       return;
     }
 
@@ -159,13 +166,16 @@ function AdminDashboard() {
         setSelectedBeneficiary(updated);
       }
       setSuccessMessage(
-        `Beneficiary ${name} is now ${nextActive ? "Active" : "Inactive"}.`
+        t("admin.statusUpdated", {
+          name,
+          status: nextActive ? t("common.active") : t("common.inactive"),
+        })
       );
     } catch (err) {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          `Unable to update status for ${name}.`
+          t("admin.statusUpdateError", { name })
       );
     } finally {
       setStatusUpdatingId(null);
@@ -173,12 +183,8 @@ function AdminDashboard() {
   };
 
   const handleDelete = async (beneficiary) => {
-    const name = beneficiary.fullName || "this beneficiary";
-    if (
-      !window.confirm(
-        `Delete the profile for ${name}? This action cannot be undone.`
-      )
-    ) {
+    const name = beneficiary.fullName || t("admin.thisBeneficiary");
+    if (!window.confirm(t("admin.confirmDelete", { name }))) {
       return;
     }
 
@@ -195,12 +201,12 @@ function AdminDashboard() {
         setSelectedBeneficiary(null);
         setApplications([]);
       }
-      setSuccessMessage("Beneficiary profile deleted successfully.");
+      setSuccessMessage(t("admin.deletedSuccess"));
     } catch (err) {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to delete beneficiary profile."
+          t("admin.deleteError")
       );
     } finally {
       setDeletingId(null);
@@ -220,7 +226,11 @@ function AdminDashboard() {
       link.click();
       link.remove();
     } catch (err) {
-      alert("Unable to download document: " + (err.response?.data?.message || err.message));
+      alert(
+        t("admin.downloadError", {
+          reason: err.response?.data?.message || err.message,
+        })
+      );
     }
   };
 
@@ -230,8 +240,8 @@ function AdminDashboard() {
         <section aria-labelledby="beneficiaries-heading">
           <div className="admin-dashboard__section-heading">
             <div>
-              <h2 id="beneficiaries-heading">Beneficiaries</h2>
-              <p>View, search, filter, and manage registered beneficiary profiles and verification status.</p>
+              <h2 id="beneficiaries-heading">{t("admin.beneficiariesTitle")}</h2>
+              <p>{t("admin.beneficiariesSubtitle")}</p>
             </div>
             <button
               className="admin-dashboard__secondary-button"
@@ -239,7 +249,7 @@ function AdminDashboard() {
               onClick={loadBeneficiaries}
               disabled={loading}
             >
-              {loading ? "Loading..." : "Refresh"}
+              {loading ? t("common.loading") : t("common.refresh")}
             </button>
           </div>
 
@@ -252,7 +262,7 @@ function AdminDashboard() {
                 onClick={loadBeneficiaries}
                 disabled={loading}
               >
-                Try again
+                {t("common.tryAgain")}
               </button>
             </div>
           )}
@@ -271,7 +281,7 @@ function AdminDashboard() {
             <input
               type="text"
               className="admin-dashboard__filter-input"
-              placeholder="Search by name, email, phone, district, state..."
+              placeholder={t("admin.searchPlaceholder")}
               value={filters.search}
               onChange={(e) => handleFilterChange("search", e.target.value)}
             />
@@ -280,28 +290,28 @@ function AdminDashboard() {
               value={filters.status}
               onChange={(e) => handleFilterChange("status", e.target.value)}
             >
-              <option value="">All Statuses</option>
-              <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
+              <option value="">{t("admin.allStatuses")}</option>
+              <option value="ACTIVE">{t("common.active")}</option>
+              <option value="INACTIVE">{t("common.inactive")}</option>
             </select>
             <input
               type="text"
               className="admin-dashboard__filter-input"
-              placeholder="Filter by category..."
+              placeholder={t("admin.filterCategoryPlaceholder")}
               value={filters.category}
               onChange={(e) => handleFilterChange("category", e.target.value)}
             />
             <input
               type="text"
               className="admin-dashboard__filter-input"
-              placeholder="Filter by state..."
+              placeholder={t("admin.filterStatePlaceholder")}
               value={filters.state}
               onChange={(e) => handleFilterChange("state", e.target.value)}
             />
             <input
               type="text"
               className="admin-dashboard__filter-input"
-              placeholder="Filter by district..."
+              placeholder={t("admin.filterDistrictPlaceholder")}
               value={filters.district}
               onChange={(e) => handleFilterChange("district", e.target.value)}
             />
@@ -311,7 +321,7 @@ function AdminDashboard() {
                 type="button"
                 onClick={handleResetFilters}
               >
-                Clear Filters
+                {t("common.clearFilters")}
               </button>
             )}
           </div>
@@ -320,34 +330,34 @@ function AdminDashboard() {
             <table className="admin-dashboard__table">
               <thead>
                 <tr>
-                  <th scope="col">ID</th>
-                  <th scope="col">Name</th>
-                  <th scope="col">Email</th>
-                  <th scope="col">Phone</th>
-                  <th scope="col">Location</th>
-                  <th scope="col">Category</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Registered</th>
-                  <th scope="col">Actions</th>
+                  <th scope="col">{t("admin.colId")}</th>
+                  <th scope="col">{t("admin.colName")}</th>
+                  <th scope="col">{t("admin.colEmail")}</th>
+                  <th scope="col">{t("admin.colPhone")}</th>
+                  <th scope="col">{t("admin.colLocation")}</th>
+                  <th scope="col">{t("admin.colCategory")}</th>
+                  <th scope="col">{t("admin.colStatus")}</th>
+                  <th scope="col">{t("admin.colRegistered")}</th>
+                  <th scope="col">{t("admin.colActions")}</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
                     <td className="admin-dashboard__table-message" colSpan="9">
-                      Loading beneficiaries...
+                      {t("admin.loadingBeneficiaries")}
                     </td>
                   </tr>
                 ) : error ? (
                   <tr>
                     <td className="admin-dashboard__table-message" colSpan="9">
-                      Beneficiaries could not be loaded.
+                      {t("admin.couldNotLoad")}
                     </td>
                   </tr>
                 ) : filteredBeneficiaries.length === 0 ? (
                   <tr>
                     <td className="admin-dashboard__table-message" colSpan="9">
-                      No registered beneficiaries found matching criteria.
+                      {t("admin.emptyBeneficiaries")}
                     </td>
                   </tr>
                 ) : (
@@ -361,7 +371,11 @@ function AdminDashboard() {
                         {beneficiary.district ? `${beneficiary.district}, ` : ""}
                         {beneficiary.state || "—"}
                       </td>
-                      <td>{beneficiary.category || "—"}</td>
+                      <td>
+                        {beneficiary.category
+                          ? translateEnum(t, "beneficiaryCategory", beneficiary.category, beneficiary.category)
+                          : "—"}
+                      </td>
                       <td>
                         <span
                           className={`admin-dashboard__status-badge ${
@@ -370,13 +384,11 @@ function AdminDashboard() {
                               : "admin-dashboard__status-badge--inactive"
                           }`}
                         >
-                          {beneficiary.active !== false ? "Active" : "Inactive"}
+                          {beneficiary.active !== false ? t("common.active") : t("common.inactive")}
                         </span>
                       </td>
                       <td>
-                        {beneficiary.registrationDate
-                          ? new Date(beneficiary.registrationDate).toLocaleDateString()
-                          : "—"}
+                        {formatLocalizedDate(beneficiary.registrationDate, i18n.language)}
                       </td>
                       <td>
                         <div className="admin-dashboard__actions">
@@ -385,7 +397,7 @@ function AdminDashboard() {
                             type="button"
                             onClick={() => handleViewDetails(beneficiary.id)}
                           >
-                            View details
+                            {t("common.viewDetails")}
                           </button>
                           <button
                             className={`admin-dashboard__secondary-button ${
@@ -398,10 +410,10 @@ function AdminDashboard() {
                             disabled={statusUpdatingId === beneficiary.id}
                           >
                             {statusUpdatingId === beneficiary.id
-                              ? "Updating..."
+                              ? t("common.updating")
                               : beneficiary.active !== false
-                                ? "Deactivate"
-                                : "Activate"}
+                                ? t("common.deactivate")
+                                : t("common.activate")}
                           </button>
                           <button
                             className="admin-dashboard__delete-button"
@@ -410,8 +422,8 @@ function AdminDashboard() {
                             disabled={deletingId === beneficiary.id}
                           >
                             {deletingId === beneficiary.id
-                              ? "Deleting..."
-                              : "Delete"}
+                              ? t("common.deleting")
+                              : t("common.delete")}
                           </button>
                         </div>
                       </td>
@@ -429,9 +441,11 @@ function AdminDashboard() {
             aria-labelledby="beneficiary-details-heading"
             aria-live="polite"
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
               <h2 id="beneficiary-details-heading" style={{ margin: 0 }}>
-                Beneficiary Profile: {selectedBeneficiary?.fullName || "Details"}
+                {t("admin.profileHeading", {
+                  name: selectedBeneficiary?.fullName || t("admin.detailsFallback"),
+                })}
               </h2>
               {selectedBeneficiary && (
                 <button
@@ -445,14 +459,14 @@ function AdminDashboard() {
                   disabled={statusUpdatingId === selectedBeneficiary.id}
                 >
                   {statusUpdatingId === selectedBeneficiary.id
-                    ? "Updating..."
+                    ? t("common.updating")
                     : selectedBeneficiary.active !== false
-                      ? "Deactivate Account"
-                      : "Activate Account"}
+                      ? t("admin.deactivateAccount")
+                      : t("admin.activateAccount")}
                 </button>
               )}
             </div>
-            {detailsLoading && <p>Loading beneficiary details...</p>}
+            {detailsLoading && <p>{t("admin.loadingDetails")}</p>}
             {detailsError && (
               <p className="admin-dashboard__notice admin-dashboard__notice--error" role="alert">
                 {detailsError}
@@ -462,15 +476,15 @@ function AdminDashboard() {
               <>
                 <dl className="admin-dashboard__details-grid">
                   <div>
-                    <dt>Beneficiary ID</dt>
+                    <dt>{t("admin.beneficiaryId")}</dt>
                     <dd>#{selectedBeneficiary.id}</dd>
                   </div>
                   <div>
-                    <dt>Full Name</dt>
+                    <dt>{t("admin.fullName")}</dt>
                     <dd><strong>{selectedBeneficiary.fullName || "—"}</strong></dd>
                   </div>
                   <div>
-                    <dt>Account Status</dt>
+                    <dt>{t("admin.accountStatus")}</dt>
                     <dd>
                       <span
                         className={`admin-dashboard__status-badge ${
@@ -479,24 +493,24 @@ function AdminDashboard() {
                             : "admin-dashboard__status-badge--inactive"
                         }`}
                       >
-                        {selectedBeneficiary.active !== false ? "Active" : "Inactive"}
+                        {selectedBeneficiary.active !== false ? t("common.active") : t("common.inactive")}
                       </span>
                     </dd>
                   </div>
                   <div>
-                    <dt>Email</dt>
+                    <dt>{t("admin.email")}</dt>
                     <dd>{selectedBeneficiary.email || "—"}</dd>
                   </div>
                   <div>
-                    <dt>Phone</dt>
+                    <dt>{t("admin.phone")}</dt>
                     <dd>{selectedBeneficiary.phone || "—"}</dd>
                   </div>
                   <div>
-                    <dt>Date of birth</dt>
+                    <dt>{t("admin.dateOfBirth")}</dt>
                     <dd>{selectedBeneficiary.dateOfBirth || "—"}</dd>
                   </div>
                   <div>
-                    <dt>Annual income</dt>
+                    <dt>{t("admin.annualIncome")}</dt>
                     <dd>
                       {selectedBeneficiary.annualIncome == null
                         ? "—"
@@ -504,34 +518,36 @@ function AdminDashboard() {
                     </dd>
                   </div>
                   <div>
-                    <dt>Category</dt>
-                    <dd>{selectedBeneficiary.category || "—"}</dd>
-                  </div>
-                  <div>
-                    <dt>Registration Date</dt>
+                    <dt>{t("admin.category")}</dt>
                     <dd>
-                      {selectedBeneficiary.registrationDate
-                        ? new Date(selectedBeneficiary.registrationDate).toLocaleString()
+                      {selectedBeneficiary.category
+                        ? translateEnum(t, "beneficiaryCategory", selectedBeneficiary.category, selectedBeneficiary.category)
                         : "—"}
                     </dd>
                   </div>
                   <div>
-                    <dt>District</dt>
+                    <dt>{t("admin.registrationDate")}</dt>
+                    <dd>
+                      {formatLocalizedDateTime(selectedBeneficiary.registrationDate, i18n.language)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t("admin.district")}</dt>
                     <dd>{selectedBeneficiary.district || "—"}</dd>
                   </div>
                   <div>
-                    <dt>State</dt>
+                    <dt>{t("admin.state")}</dt>
                     <dd>{selectedBeneficiary.state || "—"}</dd>
                   </div>
                   <div>
-                    <dt>Address</dt>
+                    <dt>{t("admin.address")}</dt>
                     <dd>{selectedBeneficiary.address || "—"}</dd>
                   </div>
                 </dl>
 
                 <div className="admin-dashboard__apps-section">
-                  <h3>Application History & Verification Status ({applications.length})</h3>
-                  {appsLoading && <p>Loading application history...</p>}
+                  <h3>{t("admin.appHistoryHeading", { count: applications.length })}</h3>
+                  {appsLoading && <p>{t("admin.loadingAppHistory")}</p>}
                   {appsError && (
                     <p className="admin-dashboard__notice admin-dashboard__notice--error" role="alert">
                       {appsError}
@@ -539,7 +555,7 @@ function AdminDashboard() {
                   )}
                   {!appsLoading && !appsError && applications.length === 0 && (
                     <p style={{ color: "var(--color-text-muted)" }}>
-                      This beneficiary has not submitted any grant applications yet.
+                      {t("admin.noApplications")}
                     </p>
                   )}
                   {!appsLoading && applications.length > 0 && (
@@ -549,16 +565,26 @@ function AdminDashboard() {
                           <div className="admin-dashboard__app-header">
                             <div>
                               <strong style={{ fontSize: "1.05rem" }}>
-                                Application #{app.id} – {app.schemeName || `Scheme #${app.schemeId}`}
+                                {t("admin.applicationTitle", {
+                                  id: app.id,
+                                  scheme: app.schemeName || t("admin.schemeFallback", { id: app.schemeId }),
+                                })}
                               </strong>
                               <div style={{ fontSize: "0.85rem", color: "var(--color-text-muted)", marginTop: "4px" }}>
-                                Requested: <strong>₹{app.requestedAmount}</strong> | Submitted:{" "}
-                                {app.submittedAt ? new Date(app.submittedAt).toLocaleDateString() : "Draft"} | Stage:{" "}
-                                <strong>{app.workflowStage || "—"}</strong>
-                                {app.assignedOfficerName && ` | Assigned: ${app.assignedOfficerName}`}
+                                {t("admin.requestedLabel")} <strong>₹{app.requestedAmount}</strong> | {t("admin.submittedLabel")}{" "}
+                                {app.submittedAt
+                                  ? formatLocalizedDate(app.submittedAt, i18n.language)
+                                  : t("common.draft")}{" "}
+                                | {t("admin.stageLabel")}{" "}
+                                <strong>
+                                  {app.workflowStage
+                                    ? translateEnum(t, "officerLevel", app.workflowStage, app.workflowStage)
+                                    : "—"}
+                                </strong>
+                                {app.assignedOfficerName && ` | ${t("admin.assignedLabel")} ${app.assignedOfficerName}`}
                               </div>
                             </div>
-                            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
                               <span
                                 style={{
                                   padding: "4px 10px",
@@ -569,14 +595,14 @@ function AdminDashboard() {
                                   color: app.status === "APPROVED" ? "#065f46" : app.status === "REJECTED" ? "#991b1b" : "#92400e",
                                 }}
                               >
-                                {app.status}
+                                {translateEnum(t, "applicationStatus", app.status)}
                               </span>
                               <button
                                 className="admin-dashboard__secondary-button"
                                 type="button"
                                 onClick={() => setExpandedAppId(expandedAppId === app.id ? null : app.id)}
                               >
-                                {expandedAppId === app.id ? "Hide Details" : "View Details & Docs"}
+                                {expandedAppId === app.id ? t("common.hideDetails") : t("admin.viewDetailsDocs")}
                               </button>
                             </div>
                           </div>
@@ -586,27 +612,29 @@ function AdminDashboard() {
                               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "14px", marginBottom: "14px" }}>
                                 <div>
                                   <span style={{ fontSize: "0.8rem", color: "var(--color-text-muted)", display: "block" }}>
-                                    Eligibility Evaluation:
+                                    {t("admin.eligibilityEvalLabel")}
                                   </span>
                                   {app.eligibilityEvaluation ? (
                                     <span>
-                                      Score: <strong>{app.eligibilityEvaluation.pointsEarned ?? 0} / {app.eligibilityEvaluation.maximumAvailablePoints ?? 0}</strong> ({app.eligibilityEvaluation.scoreOutOf100 ?? 0}% · Min:{" "}
+                                      {t("admin.scoreSummary")}{" "}
+                                      <strong>{app.eligibilityEvaluation.pointsEarned ?? 0} / {app.eligibilityEvaluation.maximumAvailablePoints ?? 0}</strong> ({app.eligibilityEvaluation.scoreOutOf100 ?? 0}% · {t("admin.minLabel")}{" "}
                                       {app.eligibilityEvaluation.minimumEligibilityScore ?? `${app.eligibilityThreshold ?? "—"}%`}) –{" "}
                                       <strong style={{ color: app.eligibilityEvaluation.eligibilityStatus === "READY_FOR_VERIFICATION" ? "#059669" : "#dc2626" }}>
-                                        {app.eligibilityEvaluation.eligibilityStatus}
+                                        {translateEnum(t, "eligibilityStatus", app.eligibilityEvaluation.eligibilityStatus)}
                                       </strong>
                                     </span>
                                   ) : (
-                                    <span>Evaluation pending</span>
+                                    <span>{t("admin.evalPending")}</span>
                                   )}
                                 </div>
                                 <div>
                                   <span style={{ fontSize: "0.8rem", color: "var(--color-text-muted)", display: "block" }}>
-                                    Routing Priority & Escalation:
+                                    {t("admin.routingEscalationLabel")}
                                   </span>
                                   <span>
-                                    Priority: <strong>{app.routingPriority || "NORMAL"}</strong> | Escalated:{" "}
-                                    <strong>{app.escalated ? "YES" : "NO"}</strong>
+                                    {t("admin.priorityLabel")}{" "}
+                                    <strong>{translateEnum(t, "priority", app.routingPriority || "NORMAL")}</strong> | {t("admin.escalatedLabel")}{" "}
+                                    <strong>{app.escalated ? t("common.yes") : t("common.no")}</strong>
                                   </span>
                                 </div>
                               </div>
@@ -614,7 +642,7 @@ function AdminDashboard() {
                               {app.documents && app.documents.length > 0 && (
                                 <div style={{ marginBottom: "12px" }}>
                                   <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--color-text-muted)", display: "block", marginBottom: "6px" }}>
-                                    Uploaded Documents ({app.documents.length}):
+                                    {t("admin.uploadedDocsCount", { count: app.documents.length })}
                                   </span>
                                   <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
                                     {app.documents.map((doc) => (
@@ -623,9 +651,9 @@ function AdminDashboard() {
                                         type="button"
                                         className="admin-dashboard__doc-badge"
                                         onClick={() => handleDownloadDocument(app.id, doc.id, doc.fileName)}
-                                        title="Click to download document"
+                                        title={t("admin.clickToDownload")}
                                       >
-                                        📥 {doc.fileName} ({(doc.fileSize / 1024).toFixed(1)} KB)
+                                        📥 {doc.fileName} ({(doc.fileSize / 1024).toFixed(1)} {t("common.kb")})
                                       </button>
                                     ))}
                                   </div>
@@ -635,13 +663,17 @@ function AdminDashboard() {
                               {app.verificationHistory && app.verificationHistory.length > 0 && (
                                 <div>
                                   <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--color-text-muted)", display: "block", marginBottom: "6px" }}>
-                                    Verification Decision History:
+                                    {t("admin.decisionHistoryTitle")}
                                   </span>
                                   <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "0.85rem" }}>
                                     {app.verificationHistory.map((item, idx) => (
                                       <li key={idx} style={{ marginBottom: "4px" }}>
-                                        <strong>{item.stage}</strong>: Action <strong>{item.action}</strong> by{" "}
-                                        {item.actorName || "System"} on {new Date(item.createdAt).toLocaleString()}
+                                        {t("admin.decisionHistoryItem", {
+                                          stage: translateEnum(t, "officerLevelShort", item.stage, item.stage),
+                                          action: translateEnum(t, "decision", item.action, item.action),
+                                          actor: item.actorName || t("common.system"),
+                                          date: formatLocalizedDateTime(item.createdAt, i18n.language),
+                                        })}
                                         {item.remarks && ` — "${item.remarks}"`}
                                       </li>
                                     ))}

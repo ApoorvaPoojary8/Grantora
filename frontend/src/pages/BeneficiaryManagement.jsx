@@ -1,10 +1,11 @@
-
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   getMyBeneficiaryProfile,
   createBeneficiary,
   updateMyBeneficiaryProfile,
 } from "../services/beneficiaryService";
+import { translateEnum } from "../i18n/helpers";
 import "../styles/BeneficiaryManagement.css";
 
 const initialForm = {
@@ -19,7 +20,10 @@ const initialForm = {
   category: "",
 };
 
+const CATEGORY_OPTIONS = ["General", "OBC", "SC", "ST", "EWS", "Other"];
+
 function BeneficiaryManagement() {
+  const { t } = useTranslation();
   const [form, setForm] = useState(initialForm);
   const [profileExists, setProfileExists] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -55,7 +59,7 @@ function BeneficiaryManagement() {
       setError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to load beneficiary profile."
+          t("beneficiary.loadError")
       );
     } finally {
       setLoading(false);
@@ -108,14 +112,14 @@ function BeneficiaryManagement() {
       setProfileExists(profile.id != null);
       setMessage(
         profileExists
-          ? "Beneficiary profile updated successfully!"
-          : "Beneficiary profile created successfully!"
+          ? t("beneficiary.updateSuccess")
+          : t("beneficiary.createSuccess")
       );
     } catch (err) {
       setError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Failed to save beneficiary profile."
+          t("beneficiary.saveError")
       );
     } finally {
       setSaving(false);
@@ -123,25 +127,25 @@ function BeneficiaryManagement() {
   };
 
   if (loading) {
-    return <p style={{ padding: "24px" }}>Loading beneficiary profile...</p>;
+    return <p style={{ padding: "24px" }}>{t("beneficiary.loadingProfile")}</p>;
   }
 
   return (
     <div style={styles.container}>
-      <h1>Beneficiary Management</h1>
-      <p>Manage your personal and beneficiary information.</p>
+      <h1>{t("beneficiary.title")}</h1>
+      <p>{t("beneficiary.subtitle")}</p>
 
       {message && <div style={styles.success}>{message}</div>}
       {error && <div style={styles.error}>{error}</div>}
 
       <form onSubmit={handleSubmit} style={styles.form}>
-        <label>Full Name</label>
+        <label>{t("beneficiary.fullName")}</label>
         <input type="text" name="fullName" value={form.fullName} readOnly />
 
-        <label>Email</label>
+        <label>{t("beneficiary.email")}</label>
         <input type="email" name="email" value={form.email} readOnly />
 
-        <label>Phone</label>
+        <label>{t("beneficiary.phone")}</label>
         <input
           type="tel"
           name="phone"
@@ -150,7 +154,7 @@ function BeneficiaryManagement() {
           required
         />
 
-        <label>Date of Birth</label>
+        <label>{t("beneficiary.dateOfBirth")}</label>
         <input
           type="date"
           name="dateOfBirth"
@@ -159,7 +163,7 @@ function BeneficiaryManagement() {
           required
         />
 
-        <label>Annual Income (₹)</label>
+        <label>{t("beneficiary.annualIncome")}</label>
         <input
           type="number"
           name="annualIncome"
@@ -170,7 +174,7 @@ function BeneficiaryManagement() {
           required
         />
 
-        <label>Address</label>
+        <label>{t("beneficiary.address")}</label>
         <textarea
           name="address"
           value={form.address}
@@ -179,7 +183,7 @@ function BeneficiaryManagement() {
           rows="3"
         />
 
-        <label>State</label>
+        <label>{t("beneficiary.state")}</label>
         <input
           type="text"
           name="state"
@@ -188,7 +192,7 @@ function BeneficiaryManagement() {
           required
         />
 
-        <label>District</label>
+        <label>{t("beneficiary.district")}</label>
         <input
           type="text"
           name="district"
@@ -197,28 +201,27 @@ function BeneficiaryManagement() {
           required
         />
 
-        <label>Category</label>
+        <label>{t("beneficiary.category")}</label>
         <select
           name="category"
           value={form.category}
           onChange={handleChange}
           required
         >
-          <option value="">Select Category</option>
-          <option value="General">General</option>
-          <option value="OBC">OBC</option>
-          <option value="SC">SC</option>
-          <option value="ST">ST</option>
-          <option value="EWS">EWS</option>
-          <option value="Other">Other</option>
+          <option value="">{t("beneficiary.selectCategory")}</option>
+          {CATEGORY_OPTIONS.map((cat) => (
+            <option key={cat} value={cat}>
+              {translateEnum(t, "beneficiaryCategory", cat, cat)}
+            </option>
+          ))}
         </select>
 
         <button type="submit" disabled={saving}>
           {saving
-            ? "Saving..."
+            ? t("common.saving")
             : profileExists
-              ? "Update Profile"
-              : "Create Profile"}
+              ? t("beneficiary.updateButton")
+              : t("beneficiary.createButton")}
         </button>
       </form>
     </div>
