@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   createScheme,
   deleteScheme,
@@ -8,6 +9,7 @@ import {
   updateSchemeStatus,
   getSchemeApplications,
 } from "../services/schemeService";
+import { formatLocalizedDate, translateEnum } from "../i18n/helpers";
 import "../styles/SchemeManagement.css";
 
 const PRESET_DOCUMENTS = [
@@ -243,6 +245,7 @@ function statusTone(status) {
 }
 
 function SchemeManagement() {
+  const { t, i18n } = useTranslation();
   const role = localStorage.getItem("role");
   const isAdmin = role === "ADMIN";
   const isBeneficiary = role === "BENEFICIARY";
@@ -283,7 +286,7 @@ function SchemeManagement() {
       setError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to load schemes."
+          t("scheme.loadError")
       );
     } finally {
       setLoading(false);
@@ -330,8 +333,11 @@ function SchemeManagement() {
 
   const handleToggleStatus = async (scheme) => {
     const nextStatus = scheme.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
-    const actionLabel = nextStatus === "ACTIVE" ? "activate" : "deactivate";
-    if (!window.confirm(`Are you sure you want to ${actionLabel} "${scheme.schemeName}"?`)) {
+    const actionLabel =
+      nextStatus === "ACTIVE"
+        ? t("common.activate").toLowerCase()
+        : t("common.deactivate").toLowerCase();
+    if (!window.confirm(t("scheme.confirmToggleStatus", { action: actionLabel, name: scheme.schemeName }))) {
       return;
     }
 
@@ -348,12 +354,17 @@ function SchemeManagement() {
       if (selectedScheme?.id === scheme.id) {
         setSelectedScheme(updated);
       }
-      setSuccessMessage(`Scheme "${scheme.schemeName}" status changed to ${nextStatus}.`);
+      setSuccessMessage(
+        t("scheme.statusUpdated", {
+          name: scheme.schemeName,
+          status: translateEnum(t, "schemeStatus", nextStatus),
+        })
+      );
     } catch (err) {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          `Failed to update status for scheme "${scheme.schemeName}".`
+          t("scheme.statusUpdateError", { name: scheme.schemeName })
       );
     } finally {
       setStatusUpdatingId(null);
@@ -386,7 +397,7 @@ function SchemeManagement() {
         error:
           err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to load submitted applications for this scheme.",
+          t("scheme.appsLoadError"),
       });
     }
   };
@@ -400,7 +411,6 @@ function SchemeManagement() {
     setForm((current) => ({ ...current, [name]: value }));
   };
 
-  // Level 1: Custom Mandatory Rules handlers
   const addMandatoryRule = () => {
     setForm((current) => ({
       ...current,
@@ -424,7 +434,6 @@ function SchemeManagement() {
     }));
   };
 
-  // Level 2: Weighted Questionnaire handlers
   const addQuestion = () => {
     setForm((current) => ({
       ...current,
@@ -455,13 +464,13 @@ function SchemeManagement() {
     let answerOptions;
     if (questionType === "YES_NO") {
       answerOptions = [
-        { value: "YES", label: "Yes", points: weight, meetsEligibilityCondition: true, minValue: "", maxValue: "" },
-        { value: "NO", label: "No", points: "0", meetsEligibilityCondition: false, minValue: "", maxValue: "" },
+        { value: "YES", label: t("common.yes"), points: weight, meetsEligibilityCondition: true, minValue: "", maxValue: "" },
+        { value: "NO", label: t("common.no"), points: "0", meetsEligibilityCondition: false, minValue: "", maxValue: "" },
       ];
     } else if (questionType === "SCALE") {
       answerOptions = [1, 2, 3, 4, 5].map((n) => ({
         value: String(n),
-        label: `Rating ${n} / 5`,
+        label: t("scheme.ratingOptionLabel", { n }),
         points: String(Math.round((Number(weight) * n) / 5)),
         meetsEligibilityCondition: n >= 3,
         minValue: "",
@@ -469,13 +478,13 @@ function SchemeManagement() {
       }));
     } else if (questionType === "NUMERIC_RANGE") {
       answerOptions = [
-        { value: "BAND_1", label: "Low range", points: weight, meetsEligibilityCondition: true, minValue: "0", maxValue: "50000" },
-        { value: "BAND_2", label: "High range", points: "0", meetsEligibilityCondition: false, minValue: "50001", maxValue: "9999999" },
+        { value: "BAND_1", label: t("scheme.lowRangeLabel"), points: weight, meetsEligibilityCondition: true, minValue: "0", maxValue: "50000" },
+        { value: "BAND_2", label: t("scheme.highRangeLabel"), points: "0", meetsEligibilityCondition: false, minValue: "50001", maxValue: "9999999" },
       ];
     } else {
       answerOptions = [
-        { value: "OPTION_1", label: "High Impact / Strong", points: weight, meetsEligibilityCondition: true, minValue: "", maxValue: "" },
-        { value: "OPTION_2", label: "Moderate", points: String(Math.round(Number(weight) / 2)), meetsEligibilityCondition: false, minValue: "", maxValue: "" },
+        { value: "OPTION_1", label: t("scheme.highImpactLabel"), points: weight, meetsEligibilityCondition: true, minValue: "", maxValue: "" },
+        { value: "OPTION_2", label: t("scheme.moderateLabel"), points: String(Math.round(Number(weight) / 2)), meetsEligibilityCondition: false, minValue: "", maxValue: "" },
       ];
     }
     updateQuestion(questionIndex, { questionType, answerOptions });
@@ -517,7 +526,6 @@ function SchemeManagement() {
     });
   };
 
-  // Level 3: Document Checklist handlers
   const addRequiredDocument = (docName) => {
     const trimmed = (docName || "").trim();
     if (!trimmed) return;
@@ -573,16 +581,16 @@ function SchemeManagement() {
         setSelectedScheme(savedScheme);
       }
       setSuccessMessage(
-        editingId
-          ? "Scheme eligibility configuration updated. Previously submitted applications retain their original evaluation snapshots."
-          : "Scheme created with three-level eligibility configuration."
+        editingId ? t("scheme.updatedSuccess") : t("scheme.createdSuccess")
       );
       resetForm();
     } catch (err) {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          `Unable to ${editingId ? "update" : "create"} scheme.`
+          t("scheme.saveError", {
+            action: editingId ? t("scheme.actionUpdate") : t("scheme.actionCreate"),
+          })
       );
     } finally {
       setSaving(false);
@@ -600,7 +608,7 @@ function SchemeManagement() {
       setDetailsError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to load scheme details."
+          t("scheme.detailsLoadError")
       );
     } finally {
       setDetailsLoading(false);
@@ -616,7 +624,7 @@ function SchemeManagement() {
   };
 
   const handleDelete = async (scheme) => {
-    if (!window.confirm(`Delete "${scheme.schemeName}"? This action cannot be undone.`)) {
+    if (!window.confirm(t("scheme.confirmDelete", { name: scheme.schemeName }))) {
       return;
     }
     setDeletingId(scheme.id);
@@ -628,12 +636,12 @@ function SchemeManagement() {
       setSchemes((current) => current.filter((item) => item.id !== scheme.id));
       if (selectedScheme?.id === scheme.id) setSelectedScheme(null);
       if (editingId === scheme.id) resetForm();
-      setSuccessMessage("Scheme deleted successfully.");
+      setSuccessMessage(t("scheme.deletedSuccess"));
     } catch (err) {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to delete scheme."
+          t("scheme.deleteError")
       );
     } finally {
       setDeletingId(null);
@@ -644,11 +652,11 @@ function SchemeManagement() {
     <section className="scheme-management" aria-labelledby="schemes-heading">
       <div className="scheme-management__heading">
         <div>
-          <h2 id="schemes-heading">Grant Schemes & Three-Level Eligibility Configuration</h2>
+          <h2 id="schemes-heading">{t("scheme.title")}</h2>
           <p>
             {isBeneficiary
-              ? "Browse active grant schemes and inspect their eligibility rules, questionnaire weights, and document checklists."
-              : "Configure Level 1 Mandatory Rules, Level 2 Weighted Questionnaires, and Level 3 Required Document Checklists per scheme."}
+              ? t("scheme.beneficiarySubtitle")
+              : t("scheme.adminSubtitle")}
           </p>
         </div>
         <button
@@ -657,7 +665,7 @@ function SchemeManagement() {
           onClick={loadSchemes}
           disabled={loading}
         >
-          {loading ? "Loading..." : "Refresh"}
+          {loading ? t("common.loading") : t("common.refresh")}
         </button>
       </div>
 
@@ -670,7 +678,7 @@ function SchemeManagement() {
             onClick={loadSchemes}
             disabled={loading}
           >
-            Try again
+            {t("common.tryAgain")}
           </button>
         </div>
       )}
@@ -687,96 +695,94 @@ function SchemeManagement() {
 
       {isAdmin && (
         <form className="scheme-management__form" onSubmit={handleSubmit}>
-          <h3>{editingId ? "Edit Scheme & Three-Level Eligibility" : "Create Scheme & Three-Level Eligibility"}</h3>
+          <h3>{editingId ? t("scheme.editHeading") : t("scheme.createHeading")}</h3>
           {editingId && (
             <p className="scheme-management__immutability-note">
-              Historical traceability is preserved: editing this configuration only affects future evaluations and will not alter previously submitted applications.
+              {t("scheme.immutabilityNote")}
             </p>
           )}
 
-          {/* Core Scheme Details */}
           <div className="scheme-management__form-grid">
             <label>
-              Scheme name *
+              {t("scheme.schemeNameLabel")}
               <input name="schemeName" value={form.schemeName} onChange={handleChange} maxLength="200" required />
             </label>
             <label>
-              Department
+              {t("scheme.departmentLabel")}
               <input name="department" value={form.department} onChange={handleChange} maxLength="150" />
             </label>
             <label>
-              Scheme category
+              {t("scheme.schemeCategoryLabel")}
               <input
                 name="schemeCategory"
                 value={form.schemeCategory}
                 onChange={handleChange}
-                placeholder="e.g. Agriculture, Education, Health..."
+                placeholder={t("scheme.schemeCategoryPlaceholder")}
                 maxLength="100"
               />
             </label>
             <label>
-              Status
+              {t("scheme.statusLabel")}
               <select name="status" value={form.status} onChange={handleChange}>
-                <option value="DRAFT">Draft</option>
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive</option>
+                <option value="DRAFT">{translateEnum(t, "schemeStatus", "DRAFT")}</option>
+                <option value="ACTIVE">{translateEnum(t, "schemeStatus", "ACTIVE")}</option>
+                <option value="INACTIVE">{translateEnum(t, "schemeStatus", "INACTIVE")}</option>
               </select>
             </label>
             <label className="scheme-management__form-wide">
-              Description
+              {t("scheme.descriptionLabel")}
               <textarea name="description" value={form.description} onChange={handleChange} rows="2" />
             </label>
             <label>
-              Scheme budget (₹)
+              {t("scheme.budgetLabel")}
               <input name="budget" type="number" min="0" step="0.01" value={form.budget} onChange={handleChange} />
             </label>
             <label>
-              Minimum grant amount (₹)
+              {t("scheme.minGrantLabel")}
               <input name="minimumGrantAmount" type="number" min="0" step="0.01" value={form.minimumGrantAmount} onChange={handleChange} />
             </label>
             <label>
-              Maximum grant amount (₹)
+              {t("scheme.maxGrantLabel")}
               <input name="maximumGrantAmount" type="number" min="0" step="0.01" value={form.maximumGrantAmount} onChange={handleChange} />
             </label>
             <label>
-              Application start date
+              {t("scheme.startDateLabel")}
               <input name="applicationStartDate" type="date" value={form.applicationStartDate} onChange={handleChange} />
             </label>
             <label>
-              Application end date
+              {t("scheme.endDateLabel")}
               <input name="applicationEndDate" type="date" value={form.applicationEndDate} onChange={handleChange} />
             </label>
           </div>
 
-          {/* LEVEL 1: MANDATORY ELIGIBILITY RULES */}
           <section className="scheme-management__level-box" aria-labelledby="level1-heading">
             <div className="scheme-management__level-header">
               <div>
-                <span className="scheme-management__level-badge">LEVEL 1</span>
-                <h4 id="level1-heading">Mandatory Eligibility Rules (PASS / FAIL)</h4>
-                <p>Configure only the mandatory rules applicable to this scheme. Any failure marks the application INELIGIBLE.</p>
+                <span className="scheme-management__level-badge">{t("scheme.level1Badge")}</span>
+                <h4 id="level1-heading">{t("scheme.level1Title")}</h4>
+                <p>{t("scheme.level1Desc")}</p>
               </div>
               <button
                 type="button"
                 className="scheme-management__button scheme-management__button--secondary"
                 onClick={addMandatoryRule}
               >
-                + Add Scheme-Specific Rule
+                {t("scheme.addRuleButton")}
               </button>
             </div>
 
             <div className="scheme-management__form-grid">
               <label>
-                Eligible beneficiary categories (comma-separated, optional)
+                {t("scheme.eligibleCategoriesLabel")}
                 <input
                   name="eligibleCategories"
                   value={form.eligibleCategories}
                   onChange={handleChange}
-                  placeholder="e.g. General, OBC, SC, ST (leave blank if unrestricted)"
+                  placeholder={t("scheme.eligibleCategoriesPlaceholder")}
                 />
               </label>
               <label>
-                Maximum annual income (₹, optional)
+                {t("scheme.maxIncomeLabel")}
                 <input
                   name="maximumAnnualIncome"
                   type="number"
@@ -784,47 +790,47 @@ function SchemeManagement() {
                   step="0.01"
                   value={form.maximumAnnualIncome}
                   onChange={handleChange}
-                  placeholder="Leave blank if no income cap"
+                  placeholder={t("scheme.maxIncomePlaceholder")}
                 />
               </label>
               <label>
-                Minimum age (years, if applicable)
+                {t("scheme.minAgeLabel")}
                 <input
                   name="minimumAge"
                   type="number"
                   min="0"
                   value={form.minimumAge}
                   onChange={handleChange}
-                  placeholder="Optional"
+                  placeholder={t("common.optional")}
                 />
               </label>
               <label>
-                Maximum age (years, if applicable)
+                {t("scheme.maxAgeLabel")}
                 <input
                   name="maximumAge"
                   type="number"
                   min="0"
                   value={form.maximumAge}
                   onChange={handleChange}
-                  placeholder="Optional"
+                  placeholder={t("common.optional")}
                 />
               </label>
               <label>
-                Eligible states (comma-separated, optional)
+                {t("scheme.eligibleStatesLabel")}
                 <input
                   name="eligibleStates"
                   value={form.eligibleStates}
                   onChange={handleChange}
-                  placeholder="e.g. Maharashtra, Karnataka (leave blank for all states)"
+                  placeholder={t("scheme.eligibleStatesPlaceholder")}
                 />
               </label>
               <label>
-                Eligible districts (comma-separated, optional)
+                {t("scheme.eligibleDistrictsLabel")}
                 <input
                   name="eligibleDistricts"
                   value={form.eligibleDistricts}
                   onChange={handleChange}
-                  placeholder="e.g. Pune, Nashik (leave blank for all districts)"
+                  placeholder={t("scheme.eligibleDistrictsPlaceholder")}
                 />
               </label>
             </div>
@@ -833,49 +839,48 @@ function SchemeManagement() {
               <div className="scheme-management__rules-list">
                 {form.mandatoryRules.map((rule, rIdx) => (
                   <fieldset className="scheme-management__question" key={rIdx}>
-                    <legend>Scheme-Specific Mandatory Rule #{rIdx + 1}</legend>
+                    <legend>{t("scheme.ruleLegend", { index: rIdx + 1 })}</legend>
                     <div className="scheme-management__form-grid">
                       <label>
-                        Rule Name *
+                        {t("scheme.ruleNameLabel")}
                         <input
                           value={rule.ruleName}
                           onChange={(e) => updateMandatoryRule(rIdx, { ruleName: e.target.value })}
-                          placeholder="e.g. Registered Small Farmer"
+                          placeholder={t("scheme.ruleNamePlaceholder")}
                           required
                         />
                       </label>
                       <label>
-                        Rule Type
+                        {t("scheme.ruleTypeLabel")}
                         <select
                           value={rule.ruleType}
                           onChange={(e) => updateMandatoryRule(rIdx, { ruleType: e.target.value })}
                         >
-                          <option value="BOOLEAN">Yes / No Confirmation</option>
-                          <option value="SELECT">Allowed Options (Select)</option>
-                          <option value="NUMBER_MAX">Numeric Maximum (&le;)</option>
-                          <option value="NUMBER_MIN">Numeric Minimum (&ge;)</option>
-                          <option value="NUMBER_RANGE">Numeric Range (Min–Max)</option>
-                          <option value="TEXT_MATCH">Exact Text Match</option>
+                          {["BOOLEAN", "SELECT", "NUMBER_MAX", "NUMBER_MIN", "NUMBER_RANGE", "TEXT_MATCH"].map((rt) => (
+                            <option key={rt} value={rt}>
+                              {translateEnum(t, "ruleType", rt)}
+                            </option>
+                          ))}
                         </select>
                       </label>
                       <label className="scheme-management__form-wide">
-                        Condition Description (shown to beneficiary)
+                        {t("scheme.ruleDescLabel")}
                         <input
                           value={rule.description}
                           onChange={(e) => updateMandatoryRule(rIdx, { description: e.target.value })}
-                          placeholder="Explain what the beneficiary must satisfy"
+                          placeholder={t("scheme.ruleDescPlaceholder")}
                         />
                       </label>
 
                       {rule.ruleType === "BOOLEAN" && (
                         <label>
-                          Required Answer
+                          {t("scheme.requiredAnswerLabel")}
                           <select
                             value={rule.expectedValue || "YES"}
                             onChange={(e) => updateMandatoryRule(rIdx, { expectedValue: e.target.value })}
                           >
-                            <option value="YES">Must answer YES</option>
-                            <option value="NO">Must answer NO</option>
+                            <option value="YES">{t("scheme.mustAnswerYes")}</option>
+                            <option value="NO">{t("scheme.mustAnswerNo")}</option>
                           </select>
                         </label>
                       )}
@@ -883,27 +888,27 @@ function SchemeManagement() {
                         <>
                           {rule.ruleType === "SELECT" && (
                             <label>
-                              Selectable Options (comma-separated)
+                              {t("scheme.selectableOptionsLabel")}
                               <input
                                 value={rule.optionsText}
                                 onChange={(e) => updateMandatoryRule(rIdx, { optionsText: e.target.value })}
-                                placeholder="e.g. Owned, Leased, Shared"
+                                placeholder={t("scheme.selectableOptionsPlaceholder")}
                               />
                             </label>
                           )}
                           <label>
-                            Eligible / Expected Value(s) (comma-separated)
+                            {t("scheme.expectedValuesLabel")}
                             <input
                               value={rule.expectedValue}
                               onChange={(e) => updateMandatoryRule(rIdx, { expectedValue: e.target.value })}
-                              placeholder="e.g. Owned, Leased"
+                              placeholder={t("scheme.expectedValuesPlaceholder")}
                             />
                           </label>
                         </>
                       )}
                       {(rule.ruleType === "NUMBER_MIN" || rule.ruleType === "NUMBER_RANGE") && (
                         <label>
-                          Minimum Value *
+                          {t("scheme.minValueLabel")}
                           <input
                             type="number"
                             step="0.01"
@@ -915,7 +920,7 @@ function SchemeManagement() {
                       )}
                       {(rule.ruleType === "NUMBER_MAX" || rule.ruleType === "NUMBER_RANGE") && (
                         <label>
-                          Maximum Value *
+                          {t("scheme.maxValueLabel")}
                           <input
                             type="number"
                             step="0.01"
@@ -926,11 +931,11 @@ function SchemeManagement() {
                         </label>
                       )}
                       <label className="scheme-management__form-wide">
-                        Failure Reason Message
+                        {t("scheme.failureReasonLabel")}
                         <input
                           value={rule.failureReason}
                           onChange={(e) => updateMandatoryRule(rIdx, { failureReason: e.target.value })}
-                          placeholder="Clear message shown if beneficiary fails this rule"
+                          placeholder={t("scheme.failureReasonPlaceholder")}
                         />
                       </label>
                     </div>
@@ -941,14 +946,14 @@ function SchemeManagement() {
                           checked={rule.required}
                           onChange={(e) => updateMandatoryRule(rIdx, { required: e.target.checked })}
                         />
-                        Mandatory response required
+                        {t("scheme.mandatoryResponseRequired")}
                       </label>
                       <button
                         type="button"
                         className="scheme-management__button scheme-management__button--danger"
                         onClick={() => removeMandatoryRule(rIdx)}
                       >
-                        Remove Rule
+                        {t("scheme.removeRuleButton")}
                       </button>
                     </div>
                   </fieldset>
@@ -957,28 +962,25 @@ function SchemeManagement() {
             )}
           </section>
 
-          {/* LEVEL 2: WEIGHTED QUESTIONNAIRE */}
           <section className="scheme-management__level-box" aria-labelledby="scheme-questions-heading">
             <div className="scheme-management__level-header">
               <div>
-                <span className="scheme-management__level-badge">LEVEL 2</span>
-                <h4 id="scheme-questions-heading">Weighted Questionnaire & Score Threshold</h4>
-                <p>
-                  Configure questions, types, answer scoring rules, question weights, total score, and minimum eligibility score.
-                </p>
+                <span className="scheme-management__level-badge">{t("scheme.level2Badge")}</span>
+                <h4 id="scheme-questions-heading">{t("scheme.level2Title")}</h4>
+                <p>{t("scheme.level2Desc")}</p>
               </div>
               <button
                 type="button"
                 className="scheme-management__button scheme-management__button--secondary"
                 onClick={addQuestion}
               >
-                + Add Question
+                {t("scheme.addQuestionButton")}
               </button>
             </div>
 
             <div className="scheme-management__form-grid" style={{ marginBottom: "14px" }}>
               <label>
-                Configured Total Score *
+                {t("scheme.totalScoreLabel")}
                 <input
                   name="totalScore"
                   type="number"
@@ -990,7 +992,7 @@ function SchemeManagement() {
                 />
               </label>
               <label>
-                Minimum Eligibility Score *
+                {t("scheme.minEligibilityScoreLabel")}
                 <input
                   name="minimumEligibilityScore"
                   type="number"
@@ -1005,10 +1007,10 @@ function SchemeManagement() {
 
             <div className={`scheme-management__weight-summary ${Number(form.totalScore) === sumQuestionWeights ? "is-balanced" : "is-mismatch"}`}>
               <span>
-                Sum of Question Weights: <strong>{sumQuestionWeights}</strong> / Configured Total Score:{" "}
+                {t("scheme.sumOfWeights")} <strong>{sumQuestionWeights}</strong> / {t("scheme.configuredTotalScore")}{" "}
                 <strong>{form.totalScore || 0}</strong>
                 {Number(form.totalScore) > 0 && form.minimumEligibilityScore !== "" && (
-                  <> · Minimum Threshold: <strong>{((Number(form.minimumEligibilityScore) * 100) / Number(form.totalScore)).toFixed(1)}%</strong></>
+                  <> · {t("scheme.minThreshold")} <strong>{((Number(form.minimumEligibilityScore) * 100) / Number(form.totalScore)).toFixed(1)}%</strong></>
                 )}
               </span>
               {Number(form.totalScore) !== sumQuestionWeights && (
@@ -1017,7 +1019,7 @@ function SchemeManagement() {
                   className="scheme-management__button scheme-management__button--secondary"
                   onClick={() => setForm((c) => ({ ...c, totalScore: String(sumQuestionWeights) }))}
                 >
-                  Sync Total Score to {sumQuestionWeights}
+                  {t("scheme.syncTotalScore", { total: sumQuestionWeights })}
                 </button>
               )}
             </div>
@@ -1025,10 +1027,10 @@ function SchemeManagement() {
             <div className="scheme-management__questions">
               {form.eligibilityQuestions.map((question, questionIndex) => (
                 <fieldset className="scheme-management__question" key={questionIndex}>
-                  <legend>Question {questionIndex + 1}</legend>
+                  <legend>{t("scheme.questionLegend", { index: questionIndex + 1 })}</legend>
                   <div className="scheme-management__question-header">
                     <label>
-                      Question text *
+                      {t("scheme.questionTextLabel")}
                       <input
                         value={question.questionText}
                         onChange={(event) =>
@@ -1039,22 +1041,22 @@ function SchemeManagement() {
                       />
                     </label>
                     <label>
-                      Question type
+                      {t("scheme.questionTypeLabel")}
                       <select
                         value={question.questionType}
                         onChange={(event) =>
                           handleQuestionTypeChange(questionIndex, event.target.value)
                         }
                       >
-                        <option value="YES_NO">Yes / No</option>
-                        <option value="MULTIPLE_CHOICE">Multiple Choice (Single)</option>
-                        <option value="MULTI_SELECT">Multi-Select (Sum up to Weight)</option>
-                        <option value="SCALE">Rating Scale (1–5)</option>
-                        <option value="NUMERIC_RANGE">Numeric Scoring Bands</option>
+                        {["YES_NO", "MULTIPLE_CHOICE", "MULTI_SELECT", "SCALE", "NUMERIC_RANGE"].map((qt) => (
+                          <option key={qt} value={qt}>
+                            {translateEnum(t, "questionType", qt)}
+                          </option>
+                        ))}
                       </select>
                     </label>
                     <label>
-                      Weight / Max Score *
+                      {t("scheme.weightLabel")}
                       <input
                         type="number"
                         min="0"
@@ -1074,7 +1076,7 @@ function SchemeManagement() {
                           updateQuestion(questionIndex, { required: event.target.checked })
                         }
                       />
-                      Required
+                      {t("common.required")}
                     </label>
                   </div>
 
@@ -1086,22 +1088,31 @@ function SchemeManagement() {
                       >
                         {question.questionType === "YES_NO" ? (
                           <label>
-                            Answer
-                            <input value={option.label} readOnly />
+                            {t("scheme.answerLabel")}
+                            <input
+                              value={
+                                option.value === "YES"
+                                  ? t("common.yes")
+                                  : option.value === "NO"
+                                    ? t("common.no")
+                                    : option.label
+                              }
+                              readOnly
+                            />
                           </label>
                         ) : question.questionType === "NUMERIC_RANGE" ? (
                           <>
                             <label>
-                              Band Label *
+                              {t("scheme.bandLabel")}
                               <input
                                 value={option.label}
                                 onChange={(e) => updateAnswerOption(questionIndex, optionIndex, "label", e.target.value)}
-                                placeholder="e.g. 0 to 50,000"
+                                placeholder={t("scheme.bandLabelPlaceholder")}
                                 required
                               />
                             </label>
                             <label>
-                              Min Value
+                              {t("scheme.minVal")}
                               <input
                                 type="number"
                                 step="0.01"
@@ -1110,7 +1121,7 @@ function SchemeManagement() {
                               />
                             </label>
                             <label>
-                              Max Value
+                              {t("scheme.maxVal")}
                               <input
                                 type="number"
                                 step="0.01"
@@ -1122,7 +1133,7 @@ function SchemeManagement() {
                         ) : (
                           <>
                             <label>
-                              Answer value *
+                              {t("scheme.answerValueLabel")}
                               <input
                                 value={option.value}
                                 onChange={(event) =>
@@ -1133,7 +1144,7 @@ function SchemeManagement() {
                               />
                             </label>
                             <label>
-                              Answer label *
+                              {t("scheme.answerLabelInput")}
                               <input
                                 value={option.label}
                                 onChange={(event) =>
@@ -1146,7 +1157,7 @@ function SchemeManagement() {
                           </>
                         )}
                         <label>
-                          Score / Points *
+                          {t("scheme.scorePointsLabel")}
                           <input
                             type="number"
                             min="0"
@@ -1171,7 +1182,7 @@ function SchemeManagement() {
                               )
                             }
                           />
-                          Preferred / Condition met
+                          {t("scheme.preferredConditionMet")}
                         </label>
                         {question.questionType !== "YES_NO" && (
                           <button
@@ -1183,7 +1194,7 @@ function SchemeManagement() {
                               (question.questionType === "NUMERIC_RANGE" ? 1 : 2)
                             }
                           >
-                            Remove option
+                            {t("scheme.removeOption")}
                           </button>
                         )}
                       </div>
@@ -1196,7 +1207,9 @@ function SchemeManagement() {
                         type="button"
                         onClick={() => addAnswerOption(questionIndex)}
                       >
-                        + Add {question.questionType === "NUMERIC_RANGE" ? "scoring band" : "answer option"}
+                        {question.questionType === "NUMERIC_RANGE"
+                          ? t("scheme.addScoringBand")
+                          : t("scheme.addAnswerOption")}
                       </button>
                     )}
                     {form.eligibilityQuestions.length > 1 && (
@@ -1205,7 +1218,7 @@ function SchemeManagement() {
                         type="button"
                         onClick={() => removeQuestion(questionIndex)}
                       >
-                        Remove Question
+                        {t("scheme.removeQuestion")}
                       </button>
                     )}
                   </div>
@@ -1214,13 +1227,12 @@ function SchemeManagement() {
             </div>
           </section>
 
-          {/* LEVEL 3: REQUIRED DOCUMENT CHECKLIST */}
           <section className="scheme-management__level-box" aria-labelledby="level3-heading">
             <div className="scheme-management__level-header">
               <div>
-                <span className="scheme-management__level-badge">LEVEL 3</span>
-                <h4 id="level3-heading">Required Document Checklist (COMPLETE / INCOMPLETE)</h4>
-                <p>Configure mandatory documents that beneficiaries must upload. Missing documents mark the application DOCUMENTS_PENDING.</p>
+                <span className="scheme-management__level-badge">{t("scheme.level3Badge")}</span>
+                <h4 id="level3-heading">{t("scheme.level3Title")}</h4>
+                <p>{t("scheme.level3Desc")}</p>
               </div>
             </div>
 
@@ -1239,7 +1251,7 @@ function SchemeManagement() {
                     }
                   >
                     {selected ? "✓ " : "+ "}
-                    {preset}
+                    {translateEnum(t, "presetDocuments", preset, preset)}
                   </button>
                 );
               })}
@@ -1248,7 +1260,7 @@ function SchemeManagement() {
             <div className="scheme-management__doc-add-row">
               <input
                 type="text"
-                placeholder="Add custom required document (e.g. Udyam Registration Certificate)..."
+                placeholder={t("scheme.customDocPlaceholder")}
                 value={form.newDocumentInput}
                 onChange={(e) => setForm((c) => ({ ...c, newDocumentInput: e.target.value }))}
                 onKeyDown={(e) => {
@@ -1263,7 +1275,7 @@ function SchemeManagement() {
                 className="scheme-management__button scheme-management__button--secondary"
                 onClick={() => addRequiredDocument(form.newDocumentInput)}
               >
-                + Add Document
+                {t("scheme.addDocumentButton")}
               </button>
             </div>
 
@@ -1271,19 +1283,19 @@ function SchemeManagement() {
               <ul className="scheme-management__doc-checklist">
                 {form.requiredDocumentsList.map((doc) => (
                   <li key={doc}>
-                    <span>📄 {doc}</span>
+                    <span>📄 {translateEnum(t, "presetDocuments", doc, doc)}</span>
                     <button
                       type="button"
                       className="scheme-management__button scheme-management__button--danger"
                       onClick={() => removeRequiredDocument(doc)}
                     >
-                      Remove
+                      {t("common.remove")}
                     </button>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="scheme-management__help">No mandatory documents configured for this scheme.</p>
+              <p className="scheme-management__help">{t("scheme.noDocsConfigured")}</p>
             )}
           </section>
 
@@ -1293,7 +1305,7 @@ function SchemeManagement() {
               type="submit"
               disabled={saving}
             >
-              {saving ? "Saving..." : editingId ? "Save changes" : "Create scheme"}
+              {saving ? t("common.saving") : editingId ? t("scheme.saveChanges") : t("scheme.createScheme")}
             </button>
             {editingId && (
               <button
@@ -1302,7 +1314,7 @@ function SchemeManagement() {
                 onClick={resetForm}
                 disabled={saving}
               >
-                Cancel
+                {t("common.cancel")}
               </button>
             )}
           </div>
@@ -1313,21 +1325,21 @@ function SchemeManagement() {
         <input
           type="text"
           className="scheme-management__filter-input"
-          placeholder="Search by name, department, category, or description..."
+          placeholder={t("scheme.searchPlaceholder")}
           value={filters.search}
           onChange={(e) => handleFilterChange("search", e.target.value)}
         />
         <input
           type="text"
           className="scheme-management__filter-input"
-          placeholder="Filter by category..."
+          placeholder={t("scheme.filterCategoryPlaceholder")}
           value={filters.category}
           onChange={(e) => handleFilterChange("category", e.target.value)}
         />
         <input
           type="text"
           className="scheme-management__filter-input"
-          placeholder="Filter by department..."
+          placeholder={t("scheme.filterDepartmentPlaceholder")}
           value={filters.department}
           onChange={(e) => handleFilterChange("department", e.target.value)}
         />
@@ -1336,10 +1348,10 @@ function SchemeManagement() {
           value={filters.status}
           onChange={(e) => handleFilterChange("status", e.target.value)}
         >
-          <option value="">All Statuses</option>
-          <option value="ACTIVE">Active</option>
-          <option value="INACTIVE">Inactive</option>
-          <option value="DRAFT">Draft</option>
+          <option value="">{t("scheme.allStatuses")}</option>
+          <option value="ACTIVE">{translateEnum(t, "schemeStatus", "ACTIVE")}</option>
+          <option value="INACTIVE">{translateEnum(t, "schemeStatus", "INACTIVE")}</option>
+          <option value="DRAFT">{translateEnum(t, "schemeStatus", "DRAFT")}</option>
         </select>
         {(filters.search || filters.category || filters.department || filters.status) && (
           <button
@@ -1347,7 +1359,7 @@ function SchemeManagement() {
             type="button"
             onClick={handleResetFilters}
           >
-            Clear Filters
+            {t("common.clearFilters")}
           </button>
         )}
       </div>
@@ -1356,29 +1368,29 @@ function SchemeManagement() {
         <table className="scheme-management__table">
           <thead>
             <tr>
-              <th scope="col">Scheme</th>
-              <th scope="col">Category</th>
-              <th scope="col">Department</th>
-              <th scope="col">Grant Range</th>
-              <th scope="col">Eligibility Min Score</th>
-              <th scope="col">Required Docs</th>
-              <th scope="col">Status</th>
-              <th scope="col">Actions</th>
+              <th scope="col">{t("scheme.colScheme")}</th>
+              <th scope="col">{t("scheme.colCategory")}</th>
+              <th scope="col">{t("scheme.colDepartment")}</th>
+              <th scope="col">{t("scheme.colGrantRange")}</th>
+              <th scope="col">{t("scheme.colMinScore")}</th>
+              <th scope="col">{t("scheme.colRequiredDocs")}</th>
+              <th scope="col">{t("scheme.colStatus")}</th>
+              <th scope="col">{t("scheme.colActions")}</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td className="scheme-management__table-message" colSpan="8">Loading schemes...</td>
+                <td className="scheme-management__table-message" colSpan="8">{t("scheme.loadingSchemes")}</td>
               </tr>
             ) : error ? (
               <tr>
-                <td className="scheme-management__table-message" colSpan="8">Schemes could not be loaded.</td>
+                <td className="scheme-management__table-message" colSpan="8">{t("scheme.couldNotLoad")}</td>
               </tr>
             ) : visibleSchemes.length === 0 ? (
               <tr>
                 <td className="scheme-management__table-message" colSpan="8">
-                  {isBeneficiary ? "No available schemes found." : "No schemes found matching criteria."}
+                  {isBeneficiary ? t("scheme.emptyBeneficiarySchemes") : t("scheme.emptyAdminSchemes")}
                 </td>
               </tr>
             ) : (
@@ -1399,10 +1411,10 @@ function SchemeManagement() {
                         ? `${scheme.eligibilityThreshold}%`
                         : "—"}
                   </td>
-                  <td>{(scheme.requiredDocuments || []).length} doc(s)</td>
+                  <td>{t("scheme.docCount", { count: (scheme.requiredDocuments || []).length })}</td>
                   <td>
                     <span className={`scheme-management__status scheme-management__status--${statusTone(scheme.status)}`}>
-                      {displayValue(scheme.status)}
+                      {scheme.status ? translateEnum(t, "schemeStatus", scheme.status) : "—"}
                     </span>
                   </td>
                   <td>
@@ -1412,7 +1424,7 @@ function SchemeManagement() {
                         type="button"
                         onClick={() => handleViewDetails(scheme.id)}
                       >
-                        Eligibility Config
+                        {t("scheme.eligibilityConfigBtn")}
                       </button>
                       {isAdmin && (
                         <>
@@ -1421,7 +1433,7 @@ function SchemeManagement() {
                             type="button"
                             onClick={() => handleEdit(scheme)}
                           >
-                            Edit
+                            {t("common.edit")}
                           </button>
                           <button
                             className={`scheme-management__button ${
@@ -1434,17 +1446,17 @@ function SchemeManagement() {
                             disabled={statusUpdatingId === scheme.id}
                           >
                             {statusUpdatingId === scheme.id
-                              ? "Updating..."
+                              ? t("common.updating")
                               : scheme.status === "ACTIVE"
-                                ? "Deactivate"
-                                : "Activate"}
+                                ? t("common.deactivate")
+                                : t("common.activate")}
                           </button>
                           <button
                             className="scheme-management__button scheme-management__button--secondary"
                             type="button"
                             onClick={() => handleViewApplications(scheme)}
                           >
-                            Applications
+                            {t("scheme.applicationsBtn")}
                           </button>
                           <button
                             className="scheme-management__button scheme-management__button--danger"
@@ -1452,7 +1464,7 @@ function SchemeManagement() {
                             onClick={() => handleDelete(scheme)}
                             disabled={deletingId === scheme.id}
                           >
-                            {deletingId === scheme.id ? "Deleting..." : "Delete"}
+                            {deletingId === scheme.id ? t("common.deleting") : t("common.delete")}
                           </button>
                         </>
                       )}
@@ -1471,9 +1483,9 @@ function SchemeManagement() {
           aria-labelledby="scheme-details-heading"
           aria-live="polite"
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", gap: "12px", flexWrap: "wrap" }}>
             <h3 id="scheme-details-heading" style={{ margin: 0 }}>
-              Complete Three-Level Eligibility Configuration
+              {t("scheme.detailsTitle")}
             </h3>
             {isAdmin && selectedScheme && (
               <button
@@ -1481,11 +1493,11 @@ function SchemeManagement() {
                 type="button"
                 onClick={() => handleViewApplications(selectedScheme)}
               >
-                View Applications ({selectedScheme.schemeName})
+                {t("scheme.viewApplicationsBtn", { name: selectedScheme.schemeName })}
               </button>
             )}
           </div>
-          {detailsLoading && <p>Loading scheme details...</p>}
+          {detailsLoading && <p>{t("scheme.loadingDetails")}</p>}
           {detailsError && (
             <p className="scheme-management__notice scheme-management__notice--error" role="alert">
               {detailsError}
@@ -1494,13 +1506,16 @@ function SchemeManagement() {
           {selectedScheme && (
             <div className="scheme-management__config-viewer">
               <dl className="scheme-management__details-grid">
-                <div><dt>Scheme name</dt><dd>{displayValue(selectedScheme.schemeName)}</dd></div>
-                <div><dt>Category</dt><dd>{displayValue(selectedScheme.schemeCategory)}</dd></div>
-                <div><dt>Department</dt><dd>{displayValue(selectedScheme.department)}</dd></div>
-                <div><dt>Status</dt><dd>{displayValue(selectedScheme.status)}</dd></div>
-                <div><dt>Scheme budget</dt><dd>{selectedScheme.budget == null ? "—" : `₹${selectedScheme.budget}`}</dd></div>
+                <div><dt>{t("scheme.schemeName")}</dt><dd>{displayValue(selectedScheme.schemeName)}</dd></div>
+                <div><dt>{t("scheme.category")}</dt><dd>{displayValue(selectedScheme.schemeCategory)}</dd></div>
+                <div><dt>{t("scheme.department")}</dt><dd>{displayValue(selectedScheme.department)}</dd></div>
                 <div>
-                  <dt>Grant range</dt>
+                  <dt>{t("common.status")}</dt>
+                  <dd>{selectedScheme.status ? translateEnum(t, "schemeStatus", selectedScheme.status) : "—"}</dd>
+                </div>
+                <div><dt>{t("scheme.schemeBudget")}</dt><dd>{selectedScheme.budget == null ? "—" : `₹${selectedScheme.budget}`}</dd></div>
+                <div>
+                  <dt>{t("scheme.grantRange")}</dt>
                   <dd>
                     {selectedScheme.minimumGrantAmount != null || selectedScheme.maximumGrantAmount != null
                       ? `₹${selectedScheme.minimumGrantAmount ?? 0} – ₹${selectedScheme.maximumGrantAmount ?? "—"}`
@@ -1508,50 +1523,59 @@ function SchemeManagement() {
                   </dd>
                 </div>
                 <div className="scheme-management__detail-wide">
-                  <dt>Description</dt><dd>{displayValue(selectedScheme.description)}</dd>
+                  <dt>{t("scheme.description")}</dt><dd>{displayValue(selectedScheme.description)}</dd>
                 </div>
               </dl>
 
               <div className="scheme-management__config-level">
-                <h4>Level 1 – Mandatory Eligibility Rules (PASS / FAIL)</h4>
+                <h4>{t("scheme.level1ViewTitle")}</h4>
                 <dl className="scheme-management__details-grid">
                   <div>
-                    <dt>Beneficiary Categories</dt>
-                    <dd>{(selectedScheme.eligibleCategories || []).join(", ") || "No category restriction"}</dd>
+                    <dt>{t("scheme.beneficiaryCategories")}</dt>
+                    <dd>{(selectedScheme.eligibleCategories || []).join(", ") || t("scheme.noCategoryRestriction")}</dd>
                   </div>
                   <div>
-                    <dt>Maximum Annual Income</dt>
-                    <dd>{selectedScheme.maximumAnnualIncome == null ? "No income limit" : `₹${selectedScheme.maximumAnnualIncome}`}</dd>
+                    <dt>{t("scheme.maxAnnualIncome")}</dt>
+                    <dd>{selectedScheme.maximumAnnualIncome == null ? t("scheme.noIncomeLimit") : `₹${selectedScheme.maximumAnnualIncome}`}</dd>
                   </div>
                   <div>
-                    <dt>Age Criteria</dt>
+                    <dt>{t("scheme.ageCriteria")}</dt>
                     <dd>
                       {selectedScheme.minimumAge != null || selectedScheme.maximumAge != null
-                        ? `${selectedScheme.minimumAge ?? 0} to ${selectedScheme.maximumAge ?? "No max"} years`
-                        : "Not applicable"}
+                        ? t("scheme.ageRangeYears", {
+                            min: selectedScheme.minimumAge ?? 0,
+                            max: selectedScheme.maximumAge ?? t("scheme.noMax"),
+                          })
+                        : t("common.notApplicable")}
                     </dd>
                   </div>
                   <div>
-                    <dt>Location Criteria (States / Districts)</dt>
+                    <dt>{t("scheme.locationCriteria")}</dt>
                     <dd>
                       {(selectedScheme.eligibleStates || []).length > 0 || (selectedScheme.eligibleDistricts || []).length > 0
-                        ? `States: ${(selectedScheme.eligibleStates || []).join(", ") || "All"} | Districts: ${(selectedScheme.eligibleDistricts || []).join(", ") || "All"}`
-                        : "All locations eligible"}
+                        ? t("scheme.statesAndDistricts", {
+                            states: (selectedScheme.eligibleStates || []).join(", ") || t("common.all"),
+                            districts: (selectedScheme.eligibleDistricts || []).join(", ") || t("common.all"),
+                          })
+                        : t("scheme.allLocationsEligible")}
                     </dd>
                   </div>
                 </dl>
                 {(selectedScheme.mandatoryRules || []).length > 0 && (
                   <div style={{ marginTop: "12px" }}>
-                    <strong>Scheme-Specific Mandatory Conditions:</strong>
+                    <strong>{t("scheme.schemeMandatoryConditions")}</strong>
                     <ul className="scheme-management__criteria-list">
                       {selectedScheme.mandatoryRules.map((rule) => (
                         <li key={rule.ruleKey}>
-                          <strong>{rule.ruleName}</strong> ({rule.ruleType}) —{" "}
-                          {rule.expectedValue ? `Expected: ${rule.expectedValue}` : ""}
+                          <strong>{rule.ruleName}</strong> ({translateEnum(t, "ruleType", rule.ruleType, rule.ruleType)}) —{" "}
+                          {rule.expectedValue ? t("scheme.expectedValue", { value: rule.expectedValue }) : ""}
                           {rule.minValue != null || rule.maxValue != null
-                            ? `Range: ${rule.minValue ?? "—"} to ${rule.maxValue ?? "—"}`
+                            ? t("scheme.rangeValue", {
+                                min: rule.minValue ?? "—",
+                                max: rule.maxValue ?? "—",
+                              })
                             : ""}
-                          {rule.failureReason ? ` · Failure reason: ${rule.failureReason}` : ""}
+                          {rule.failureReason ? ` · ${t("scheme.failureReasonItem", { reason: rule.failureReason })}` : ""}
                         </li>
                       ))}
                     </ul>
@@ -1560,27 +1584,28 @@ function SchemeManagement() {
               </div>
 
               <div className="scheme-management__config-level">
-                <h4>Level 2 – Weighted Questionnaire</h4>
+                <h4>{t("scheme.level2ViewTitle")}</h4>
                 <p>
-                  <strong>Total Score:</strong> {selectedScheme.totalScore ?? "Calculated from questions"} ·{" "}
-                  <strong>Minimum Eligibility Score:</strong>{" "}
+                  <strong>{t("scheme.totalScore")}</strong>{" "}
+                  {selectedScheme.totalScore ?? t("scheme.calculatedFromQuestions")} ·{" "}
+                  <strong>{t("scheme.minEligibilityScore")}</strong>{" "}
                   {selectedScheme.minimumEligibilityScore ?? "—"} ({selectedScheme.eligibilityThreshold ?? "—"}%)
                 </p>
                 <ol className="scheme-management__criteria-list">
                   {(selectedScheme.eligibilityQuestions || []).map((question) => (
                     <li key={question.id}>
                       <strong>{question.questionText}</strong>{" "}
-                      [{question.questionType}, Weight: {question.weight ?? "auto"} pts,{" "}
-                      {question.required ? "required" : "optional"}]
+                      [{translateEnum(t, "questionType", question.questionType, question.questionType)}, {question.weight ?? t("scheme.weightAuto")} {t("common.pts")},{" "}
+                      {question.required ? t("common.required").toLowerCase() : t("common.optional").toLowerCase()}]
                       <ul>
                         {(question.answerOptions || []).map((option) => (
                           <li key={option.value}>
                             {option.label}
                             {question.questionType === "NUMERIC_RANGE"
-                              ? ` (${option.minValue ?? "—"} to ${option.maxValue ?? "—"})`
+                              ? ` (${option.minValue ?? "—"} – ${option.maxValue ?? "—"})`
                               : ""}
-                            : <strong>{option.points} pts</strong>
-                            {option.meetsEligibilityCondition ? " — meets condition" : ""}
+                            : <strong>{option.points} {t("common.pts")}</strong>
+                            {option.meetsEligibilityCondition ? ` — ${t("scheme.meetsCondition")}` : ""}
                           </li>
                         ))}
                       </ul>
@@ -1590,15 +1615,15 @@ function SchemeManagement() {
               </div>
 
               <div className="scheme-management__config-level">
-                <h4>Level 3 – Required Document Checklist</h4>
+                <h4>{t("scheme.level3ViewTitle")}</h4>
                 {(selectedScheme.requiredDocuments || []).length > 0 ? (
                   <ul className="scheme-management__criteria-list">
                     {selectedScheme.requiredDocuments.map((doc) => (
-                      <li key={doc}>📄 {doc}</li>
+                      <li key={doc}>📄 {translateEnum(t, "presetDocuments", doc, doc)}</li>
                     ))}
                   </ul>
                 ) : (
-                  <p>No mandatory documents configured for this scheme.</p>
+                  <p>{t("scheme.noDocsConfigured")}</p>
                 )}
               </div>
             </div>
@@ -1610,17 +1635,17 @@ function SchemeManagement() {
         <div className="scheme-management__modal-overlay" role="dialog" aria-modal="true">
           <div className="scheme-management__modal-dialog">
             <div className="scheme-management__modal-header">
-              <h3>Applications for &quot;{appsModal.scheme?.schemeName}&quot;</h3>
+              <h3>{t("scheme.appsModalTitle", { name: appsModal.scheme?.schemeName })}</h3>
               <button
                 className="scheme-management__button scheme-management__button--secondary"
                 type="button"
                 onClick={handleCloseApplications}
               >
-                ✕ Close
+                ✕ {t("common.close")}
               </button>
             </div>
             <div className="scheme-management__modal-body">
-              {appsModal.loading && <p>Loading applications...</p>}
+              {appsModal.loading && <p>{t("scheme.loadingApplications")}</p>}
               {appsModal.error && (
                 <p className="scheme-management__notice scheme-management__notice--error" role="alert">
                   {appsModal.error}
@@ -1628,7 +1653,7 @@ function SchemeManagement() {
               )}
               {!appsModal.loading && !appsModal.error && appsModal.applications.length === 0 && (
                 <p style={{ textAlign: "center", padding: "24px", color: "var(--color-text-muted)" }}>
-                  No applications have been submitted under this scheme yet.
+                  {t("scheme.noAppsSubmitted")}
                 </p>
               )}
               {!appsModal.loading && appsModal.applications.length > 0 && (
@@ -1636,13 +1661,13 @@ function SchemeManagement() {
                   <table className="scheme-management__table">
                     <thead>
                       <tr>
-                        <th>Application ID</th>
-                        <th>Beneficiary</th>
-                        <th>Requested Amount</th>
-                        <th>Status</th>
-                        <th>Workflow Stage</th>
-                        <th>Eligibility Evaluation</th>
-                        <th>Submitted At</th>
+                        <th>{t("scheme.colAppId")}</th>
+                        <th>{t("scheme.colBeneficiary")}</th>
+                        <th>{t("scheme.colRequestedAmount")}</th>
+                        <th>{t("scheme.colStatus")}</th>
+                        <th>{t("scheme.colWorkflowStage")}</th>
+                        <th>{t("scheme.colEligibilityEval")}</th>
+                        <th>{t("scheme.colSubmittedAt")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1653,19 +1678,21 @@ function SchemeManagement() {
                           <td>₹{app.requestedAmount}</td>
                           <td>
                             <span className={`scheme-management__status scheme-management__status--${statusTone(app.status)}`}>
-                              {app.status}
+                              {translateEnum(t, "applicationStatus", app.status)}
                             </span>
                           </td>
-                          <td>{app.workflowStage || "—"}</td>
                           <td>
-                            {app.eligibilityEvaluation
-                              ? `${app.eligibilityEvaluation.eligibilityStatus} · ${app.eligibilityEvaluation.pointsEarned ?? 0}/${app.eligibilityEvaluation.maximumAvailablePoints ?? 0} (${app.eligibilityEvaluation.scoreOutOf100 ?? 0}%)`
+                            {app.workflowStage
+                              ? translateEnum(t, "officerLevel", app.workflowStage, app.workflowStage)
                               : "—"}
                           </td>
                           <td>
-                            {app.submittedAt
-                              ? new Date(app.submittedAt).toLocaleDateString()
+                            {app.eligibilityEvaluation
+                              ? `${translateEnum(t, "eligibilityStatus", app.eligibilityEvaluation.eligibilityStatus)} · ${app.eligibilityEvaluation.pointsEarned ?? 0}/${app.eligibilityEvaluation.maximumAvailablePoints ?? 0} (${app.eligibilityEvaluation.scoreOutOf100 ?? 0}%)`
                               : "—"}
+                          </td>
+                          <td>
+                            {formatLocalizedDate(app.submittedAt, i18n.language)}
                           </td>
                         </tr>
                       ))}
@@ -1676,14 +1703,14 @@ function SchemeManagement() {
             </div>
             <div className="scheme-management__modal-footer">
               <span style={{ marginRight: "auto", fontSize: "0.9rem", color: "var(--color-text-muted)" }}>
-                Total: {appsModal.applications.length} application(s)
+                {t("scheme.totalApps", { count: appsModal.applications.length })}
               </span>
               <button
                 className="scheme-management__button scheme-management__button--secondary"
                 type="button"
                 onClick={handleCloseApplications}
               >
-                Close
+                {t("common.close")}
               </button>
             </div>
           </div>

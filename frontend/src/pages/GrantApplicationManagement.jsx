@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   createApplication,
   getApplicationById,
@@ -21,6 +22,11 @@ import {
   updateMyBeneficiaryProfile,
 } from "../services/beneficiaryService";
 import { getSchemes } from "../services/schemeService";
+import {
+  formatLocalizedDate,
+  formatLocalizedDateTime,
+  translateEnum,
+} from "../i18n/helpers";
 import "../styles/GrantApplicationManagement.css";
 
 const APPLICATION_STATUSES = [
@@ -41,14 +47,8 @@ const APPLICATION_STATUSES = [
   "WITHDRAWN",
 ];
 const ADMIN_PAGE_SIZE = 20;
-
-const WIZARD_STEPS = [
-  { number: 1, title: "Mandatory Eligibility" },
-  { number: 2, title: "Weighted Questionnaire" },
-  { number: 3, title: "Required Documents" },
-  { number: 4, title: "Review & Submit" },
-  { number: 5, title: "Evaluation Result" },
-];
+const WIZARD_STEP_NUMBERS = [1, 2, 3, 4, 5];
+const INLINE_PROFILE_CATEGORIES = ["General", "OBC", "SC", "ST", "EWS", "Farmer", "Other"];
 
 const emptyForm = {
   schemeId: "",
@@ -154,6 +154,7 @@ function statusPillTone(status) {
 }
 
 function GrantApplicationManagement() {
+  const { t, i18n } = useTranslation();
   const role = localStorage.getItem("role");
   const isBeneficiary = role === "BENEFICIARY";
   const isAdmin = role === "ADMIN";
@@ -195,15 +196,12 @@ function GrantApplicationManagement() {
   const [selectedDocType, setSelectedDocType] = useState("");
   const [documentPreview, setDocumentPreview] = useState(null);
 
-  // Missing document direct upload for DOCUMENTS_PENDING
   const [pendingDocType, setPendingDocType] = useState("");
   const [uploadingPendingDoc, setUploadingPendingDoc] = useState(false);
 
-  // Real-time eligibility evaluation check
   const [liveEligibility, setLiveEligibility] = useState(null);
   const [checkingEligibility, setCheckingEligibility] = useState(false);
 
-  // Tracking by Reference Number
   const [trackRef, setTrackRef] = useState("");
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [trackingError, setTrackingError] = useState("");
@@ -251,7 +249,7 @@ function GrantApplicationManagement() {
       setError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to load grant applications."
+          t("application.loadError")
       );
     } finally {
       setLoading(false);
@@ -308,7 +306,7 @@ function GrantApplicationManagement() {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to update beneficiary profile."
+          t("application.profileUpdateError")
       );
     } finally {
       setSavingProfile(false);
@@ -344,7 +342,7 @@ function GrantApplicationManagement() {
 
   const handleRunEligibilityCheck = async () => {
     if (!form.schemeId) {
-      setActionError("Please select a scheme first to evaluate eligibility.");
+      setActionError(t("application.selectSchemeError"));
       return null;
     }
     setCheckingEligibility(true);
@@ -367,7 +365,7 @@ function GrantApplicationManagement() {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to evaluate eligibility."
+          t("application.evalError")
       );
       return null;
     } finally {
@@ -379,15 +377,15 @@ function GrantApplicationManagement() {
     setActionError("");
     if (wizardStep === 1) {
       if (!form.schemeId) {
-        setActionError("Please select a grant scheme to continue.");
+        setActionError(t("application.selectSchemeContinue"));
         return;
       }
       if (!form.applicationDetails.trim()) {
-        setActionError("Please enter application proposal details.");
+        setActionError(t("application.enterDetailsError"));
         return;
       }
       if (!form.requestedAmount || Number(form.requestedAmount) <= 0) {
-        setActionError("Please enter a valid requested grant amount.");
+        setActionError(t("application.validAmountError"));
         return;
       }
     }
@@ -401,7 +399,11 @@ function GrantApplicationManagement() {
         return val == null || String(val).trim() === "";
       });
       if (missingReq) {
-        setActionError(`Please answer required question: "${missingReq.questionText}"`);
+        setActionError(
+          t("application.requiredQuestionError", {
+            question: missingReq.questionText,
+          })
+        );
         return;
       }
     }
@@ -413,7 +415,7 @@ function GrantApplicationManagement() {
 
   const handleSaveDraft = async () => {
     if (!form.schemeId || !form.applicationDetails.trim() || !form.requestedAmount) {
-      setActionError("Scheme, proposal details, and requested amount are required to save a draft.");
+      setActionError(t("application.draftRequiredError"));
       return;
     }
     setSaving(true);
@@ -442,8 +444,10 @@ function GrantApplicationManagement() {
 
       setSuccessMessage(
         editingId
-          ? "Application draft updated successfully."
-          : `Application draft saved successfully. Reference Number: ${savedApplication.referenceNumber || "Generated"}`
+          ? t("application.draftUpdated")
+          : t("application.draftSaved", {
+              ref: savedApplication.referenceNumber || t("application.generated"),
+            })
       );
       resetForm();
       await loadApplications();
@@ -454,7 +458,7 @@ function GrantApplicationManagement() {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to save application draft."
+          t("application.draftSaveError")
       );
     } finally {
       setSaving(false);
@@ -486,25 +490,24 @@ function GrantApplicationManagement() {
         await uploadApplicationDocument(savedApplication.id, item.file, item.documentType);
       }
 
-      // Submit for three-level backend evaluation & routing
       savedApplication = (await submitApplication(savedApplication.id)).data;
 
       const evalOutcome = savedApplication.eligibilityEvaluation?.eligibilityStatus;
       if (evalOutcome === "INELIGIBLE") {
         setSuccessMessage(
-          `Application ${savedApplication.referenceNumber} evaluated: INELIGIBLE (Mandatory rules failed). View Step 5 below for details.`
+          t("application.submitIneligible", { ref: savedApplication.referenceNumber })
         );
       } else if (evalOutcome === "NOT_ELIGIBLE_SCORE") {
         setSuccessMessage(
-          `Application ${savedApplication.referenceNumber} evaluated: NOT_ELIGIBLE_SCORE (Weighted questionnaire score below minimum). View Step 5 below.`
+          t("application.submitNotEligibleScore", { ref: savedApplication.referenceNumber })
         );
       } else if (evalOutcome === "DOCUMENTS_PENDING") {
         setSuccessMessage(
-          `Application ${savedApplication.referenceNumber} saved as DOCUMENTS_PENDING. Please upload the missing required documents below.`
+          t("application.submitDocsPending", { ref: savedApplication.referenceNumber })
         );
       } else {
         setSuccessMessage(
-          `Application ${savedApplication.referenceNumber} passed all three eligibility levels (READY_FOR_VERIFICATION) and entered officer verification routing!`
+          t("application.submitReady", { ref: savedApplication.referenceNumber })
         );
       }
 
@@ -518,7 +521,7 @@ function GrantApplicationManagement() {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Submission failed. Check eligibility inputs and try again."
+          t("application.submitFailed")
       );
     } finally {
       setSaving(false);
@@ -539,7 +542,7 @@ function GrantApplicationManagement() {
       setDetailsError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to load application details."
+          t("application.detailsLoadError")
       );
     } finally {
       setDetailsLoading(false);
@@ -556,14 +559,19 @@ function GrantApplicationManagement() {
     setSuccessMessage("");
     try {
       await uploadApplicationDocument(selectedApplication.id, file, docType);
-      setSuccessMessage(`Uploaded "${docType}" (${file.name}) successfully.`);
+      setSuccessMessage(
+        t("application.docUploadSuccess", {
+          docType: translateEnum(t, "presetDocuments", docType, docType),
+          fileName: file.name,
+        })
+      );
       await loadApplications();
       await handleViewDetails(selectedApplication.id);
     } catch (err) {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to upload document."
+          t("application.docUploadError")
       );
     } finally {
       setUploadingPendingDoc(false);
@@ -584,7 +592,7 @@ function GrantApplicationManagement() {
     } catch (err) {
       setTrackingError(
         err.response?.data?.message ||
-          "No application found with reference number: " + trackRef
+          t("application.trackNotFound", { ref: trackRef })
       );
     } finally {
       setTrackingLoading(false);
@@ -614,15 +622,13 @@ function GrantApplicationManagement() {
   const handleSubmitDraft = async (application) => {
     const isCorrection = application.status === "NEEDS_CORRECTION";
     const isReady = application.status === "READY_FOR_VERIFICATION";
-    if (
-      !window.confirm(
-        isReady
-          ? `Submit application ${application.referenceNumber || application.id} into verification routing?`
-          : isCorrection
-            ? "Resubmit this application with its saved corrected information?"
-            : `Evaluate and submit application ${application.referenceNumber || application.id}?`
-      )
-    ) {
+    const ref = application.referenceNumber || application.id;
+    const confirmMessage = isReady
+      ? t("application.confirmReadySubmit", { ref })
+      : isCorrection
+        ? t("application.confirmCorrectionSubmit")
+        : t("application.confirmEvaluateSubmit", { ref });
+    if (!window.confirm(confirmMessage)) {
       return;
     }
     setActionError("");
@@ -630,10 +636,16 @@ function GrantApplicationManagement() {
     try {
       const res = await submitApplication(application.id);
       const evalOutcome = res.data?.eligibilityEvaluation?.eligibilityStatus;
+      const resolvedRef = res.data.referenceNumber || res.data.id;
       setSuccessMessage(
         evalOutcome === "READY_FOR_VERIFICATION" || res.data.status === "SUBMITTED"
-          ? `Application ${res.data.referenceNumber || res.data.id} passed all 3 levels and entered verification routing.`
-          : `Application ${res.data.referenceNumber || res.data.id} evaluated: ${evalOutcome || res.data.status}.`
+          ? t("application.submitSuccessReady", { ref: resolvedRef })
+          : t("application.submitSuccessEvaluated", {
+              ref: resolvedRef,
+              status: evalOutcome
+                ? translateEnum(t, "eligibilityStatus", evalOutcome)
+                : translateEnum(t, "applicationStatus", res.data.status),
+            })
       );
       await loadApplications();
       await handleViewDetails(application.id);
@@ -641,58 +653,60 @@ function GrantApplicationManagement() {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to submit grant application."
+          t("application.submitError")
       );
     }
   };
 
   const handleDeleteDraft = async (application) => {
-    if (!window.confirm(`Permanently delete draft application ${application.referenceNumber || application.id}?`)) {
+    const ref = application.referenceNumber || application.id;
+    if (!window.confirm(t("application.confirmDeleteDraft", { ref }))) {
       return;
     }
     setActionError("");
     setSuccessMessage("");
     try {
       await deleteDraftApplication(application.id);
-      setSuccessMessage("Draft application deleted successfully.");
+      setSuccessMessage(t("application.deleteDraftSuccess"));
       if (selectedApplication?.id === application.id) setSelectedApplication(null);
       await loadApplications();
     } catch (err) {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to delete draft application."
+          t("application.deleteDraftError")
       );
     }
   };
 
   const handleDeleteExistingDocument = async (docId) => {
-    if (!window.confirm("Remove this uploaded document?")) return;
+    if (!window.confirm(t("application.confirmDeleteDoc"))) return;
     try {
       await deleteApplicationDocument(selectedApplication.id, docId);
       await handleViewDetails(selectedApplication.id);
       await loadApplications();
     } catch (err) {
-      setActionError(err.response?.data?.message || "Unable to delete document.");
+      setActionError(err.response?.data?.message || t("application.deleteDocError"));
     }
   };
 
   const handleWithdraw = async (application) => {
-    if (!window.confirm(`Withdraw application ${application.referenceNumber || application.id}? This action cannot be undone.`)) {
+    const ref = application.referenceNumber || application.id;
+    if (!window.confirm(t("application.confirmWithdraw", { ref }))) {
       return;
     }
     setActionError("");
     setSuccessMessage("");
     try {
       await withdrawApplication(application.id);
-      setSuccessMessage("Application withdrawn successfully.");
+      setSuccessMessage(t("application.withdrawSuccess"));
       await loadApplications();
       await handleViewDetails(application.id);
     } catch (err) {
       setActionError(
         err.response?.data?.message ||
           err.response?.data?.error ||
-          "Unable to withdraw this application."
+          t("application.withdrawError")
       );
     }
   };
@@ -707,7 +721,7 @@ function GrantApplicationManagement() {
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      setDetailsError(err.response?.data?.message || "Unable to download the application document.");
+      setDetailsError(err.response?.data?.message || t("application.downloadDocError"));
     }
   };
 
@@ -718,7 +732,7 @@ function GrantApplicationManagement() {
       const url = URL.createObjectURL(response.data);
       setDocumentPreview({ url, contentType: document.contentType, fileName: document.fileName });
     } catch (err) {
-      setDetailsError(err.response?.data?.message || "Unable to open the application document.");
+      setDetailsError(err.response?.data?.message || t("application.previewDocError"));
     }
   };
 
@@ -751,28 +765,34 @@ function GrantApplicationManagement() {
     const preVerification = ["DRAFT", "INELIGIBLE", "NOT_ELIGIBLE_SCORE", "DOCUMENTS_PENDING", "READY_FOR_VERIFICATION"].includes(app.status);
 
     return [
-      { id: "SUBMITTED", label: "Eligible & Submitted", done: !preVerification },
+      { id: "SUBMITTED", label: t("application.stageEligibleSubmitted"), done: !preVerification },
       {
         id: "FIELD_VERIFICATION",
-        label: "Field Verification",
+        label: t("application.stageFieldVerification"),
         done: ["DISTRICT_REVIEW", "STATE_REVIEW", "APPROVED"].includes(app.status),
         active: app.status === "FIELD_VERIFICATION" || (app.status === "UNDER_VERIFICATION" && app.workflowStage === "FIELD"),
       },
       {
         id: "DISTRICT_REVIEW",
-        label: "District Review",
+        label: t("application.stageDistrictReview"),
         done: ["STATE_REVIEW", "APPROVED"].includes(app.status),
         active: app.status === "DISTRICT_REVIEW" || (app.status === "UNDER_VERIFICATION" && app.workflowStage === "DISTRICT"),
       },
       {
         id: "STATE_REVIEW",
-        label: "State Approval",
+        label: t("application.stageStateApproval"),
         done: isApproved,
         active: app.status === "STATE_REVIEW" || (app.status === "UNDER_VERIFICATION" && app.workflowStage === "STATE"),
       },
       {
         id: "FINAL",
-        label: isRejected ? "Rejected" : isWithdrawn ? "Withdrawn" : isNeedsCorrection ? "Needs Correction" : "Approved",
+        label: isRejected
+          ? translateEnum(t, "applicationStatus", "REJECTED")
+          : isWithdrawn
+            ? translateEnum(t, "applicationStatus", "WITHDRAWN")
+            : isNeedsCorrection
+              ? translateEnum(t, "applicationStatus", "NEEDS_CORRECTION")
+              : translateEnum(t, "applicationStatus", "APPROVED"),
         done: isApproved || isRejected || isWithdrawn,
         active: isNeedsCorrection || isApproved || isRejected,
         special: isRejected ? "rejected" : isNeedsCorrection ? "warning" : isApproved ? "approved" : null,
@@ -795,11 +815,11 @@ function GrantApplicationManagement() {
     <section className="grant-applications" aria-labelledby="grant-applications-heading">
       <div className="grant-applications__heading">
         <div>
-          <h2 id="grant-applications-heading">Grant Applications & Three-Level Eligibility</h2>
+          <h2 id="grant-applications-heading">{t("application.title")}</h2>
           <p>
             {isBeneficiary
-              ? "Complete the 5-step application process: Mandatory Eligibility → Weighted Questionnaire → Required Documents → Review & Submit → Evaluation Result."
-              : "Review grant applications, inspect three-level eligibility evaluations, and monitor verification routing."}
+              ? t("application.beneficiarySubtitle")
+              : t("application.reviewerSubtitle")}
           </p>
         </div>
         <button
@@ -808,19 +828,18 @@ function GrantApplicationManagement() {
           onClick={handleRefresh}
           disabled={loading}
         >
-          {loading ? "Loading..." : "Refresh"}
+          {loading ? t("common.loading") : t("common.refresh")}
         </button>
       </div>
 
-      {/* Quick Tracking Bar */}
       <div className="grant-applications__tracking-card">
         <form onSubmit={handleTrackByReference} className="grant-applications__tracking-form">
-          <label htmlFor="track-ref-input">Track Application by Reference Number:</label>
+          <label htmlFor="track-ref-input">{t("application.trackLabel")}</label>
           <div className="grant-applications__tracking-input-group">
             <input
               id="track-ref-input"
               type="text"
-              placeholder="e.g. APP-2026-000001"
+              placeholder={t("application.trackPlaceholder")}
               value={trackRef}
               onChange={(e) => setTrackRef(e.target.value)}
             />
@@ -829,7 +848,7 @@ function GrantApplicationManagement() {
               type="submit"
               disabled={trackingLoading || !trackRef.trim()}
             >
-              {trackingLoading ? "Tracking..." : "Track Status"}
+              {trackingLoading ? t("application.tracking") : t("application.trackButton")}
             </button>
           </div>
         </form>
@@ -849,7 +868,7 @@ function GrantApplicationManagement() {
             onClick={loadApplications}
             disabled={loading}
           >
-            Try again
+            {t("common.tryAgain")}
           </button>
         </div>
       )}
@@ -864,56 +883,60 @@ function GrantApplicationManagement() {
         </p>
       )}
 
-      {/* 5-Step Guided Application Form for Beneficiary */}
       {isBeneficiary && (
         <div className="grant-applications__form">
           <div className="grant-applications__form-header">
             <h3>
               {editingId
                 ? editingStatus === "NEEDS_CORRECTION"
-                  ? "Update Requested Corrections"
+                  ? t("application.editCorrectionTitle")
                   : editingStatus === "DOCUMENTS_PENDING"
-                    ? "Complete Pending Documents"
-                    : "Edit Application Draft"
-                : "New Grant Application"}
+                    ? t("application.editPendingDocsTitle")
+                    : t("application.editDraftTitle")
+                : t("application.newAppTitle")}
             </h3>
             {editingId && (
               <span className="grant-applications__status grant-applications__status--secondary">
-                Editing #{editingId} ({editingStatus})
+                {t("application.editingBadge", {
+                  id: editingId,
+                  status: translateEnum(t, "applicationStatus", editingStatus),
+                })}
               </span>
             )}
           </div>
 
-          {/* 5-Step Wizard Navigation Bar */}
-          <nav className="grant-applications__wizard-nav" aria-label="Application steps">
-            {WIZARD_STEPS.map((s) => {
-              const clickable = s.number <= 4;
-              const isActive = wizardStep === s.number;
-              const isDone = wizardStep > s.number || (s.number === 5 && selectedApplication?.eligibilityEvaluation);
+          <nav className="grant-applications__wizard-nav" aria-label={t("application.wizardAria")}>
+            {WIZARD_STEP_NUMBERS.map((stepNum) => {
+              const clickable = stepNum <= 4;
+              const isActive = wizardStep === stepNum;
+              const isDone = wizardStep > stepNum || (stepNum === 5 && selectedApplication?.eligibilityEvaluation);
               return (
                 <button
-                  key={s.number}
+                  key={stepNum}
                   type="button"
                   disabled={!clickable && !selectedApplication?.eligibilityEvaluation}
                   onClick={() => {
-                    if (clickable) setWizardStep(s.number);
+                    if (clickable) setWizardStep(stepNum);
                   }}
                   className={`grant-applications__wizard-step ${isActive ? "is-active" : ""} ${isDone ? "is-done" : ""}`}
                 >
-                  <span className="grant-applications__wizard-num">Step {s.number}</span>
-                  <span className="grant-applications__wizard-title">{s.title}</span>
+                  <span className="grant-applications__wizard-num">
+                    {t("application.stepLabel", { number: stepNum })}
+                  </span>
+                  <span className="grant-applications__wizard-title">
+                    {t(`application.wizardSteps.${stepNum}`)}
+                  </span>
                 </button>
               );
             })}
           </nav>
 
-          {/* STEP 1: Mandatory Eligibility Information */}
           {wizardStep === 1 && (
             <div className="grant-applications__wizard-panel">
-              <h4>Step 1 – Complete Mandatory Eligibility Information</h4>
+              <h4>{t("application.step1Heading")}</h4>
 
               <label>
-                Grant Scheme <span className="grant-applications__required">*</span>
+                {t("application.grantScheme")} <span className="grant-applications__required">*</span>
                 <select
                   name="schemeId"
                   value={form.schemeId}
@@ -921,10 +944,10 @@ function GrantApplicationManagement() {
                   required
                   disabled={Boolean(editingId)}
                 >
-                  <option value="">Select an active scheme</option>
+                  <option value="">{t("application.selectActiveScheme")}</option>
                   {availableSchemes.map((scheme) => (
                     <option key={scheme.id} value={scheme.id}>
-                      {scheme.schemeName} ({scheme.schemeCategory || "General"})
+                      {scheme.schemeName} ({scheme.schemeCategory || t("common.general")})
                     </option>
                   ))}
                 </select>
@@ -941,15 +964,17 @@ function GrantApplicationManagement() {
                   <p className="grant-applications__scheme-desc">{selectedScheme.description}</p>
                   <div className="grant-applications__scheme-meta-grid">
                     <div>
-                      <span className="grant-applications__meta-label">Department:</span>
-                      <span>{selectedScheme.department || "General"}</span>
+                      <span className="grant-applications__meta-label">{t("application.department")}</span>
+                      <span>{selectedScheme.department || t("common.general")}</span>
                     </div>
                     <div>
-                      <span className="grant-applications__meta-label">Grant Range:</span>
-                      <span>₹{selectedScheme.minimumGrantAmount ?? 0} – ₹{selectedScheme.maximumGrantAmount ?? "Uncapped"}</span>
+                      <span className="grant-applications__meta-label">{t("application.grantRange")}</span>
+                      <span>
+                        ₹{selectedScheme.minimumGrantAmount ?? 0} – ₹{selectedScheme.maximumGrantAmount ?? t("common.uncapped")}
+                      </span>
                     </div>
                     <div>
-                      <span className="grant-applications__meta-label">Min Questionnaire Score:</span>
+                      <span className="grant-applications__meta-label">{t("application.minQuestionnaireScore")}</span>
                       <span>
                         {selectedScheme.minimumEligibilityScore != null && selectedScheme.totalScore != null
                           ? `${selectedScheme.minimumEligibilityScore} / ${selectedScheme.totalScore} (${selectedScheme.eligibilityThreshold ?? 0}%)`
@@ -957,59 +982,68 @@ function GrantApplicationManagement() {
                       </span>
                     </div>
                     <div>
-                      <span className="grant-applications__meta-label">Required Docs:</span>
-                      <span>{(selectedScheme.requiredDocuments || []).length} document(s)</span>
+                      <span className="grant-applications__meta-label">{t("application.requiredDocs")}</span>
+                      <span>
+                        {t("application.docCount", {
+                          count: (selectedScheme.requiredDocuments || []).length,
+                        })}
+                      </span>
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* Beneficiary Mandatory Profile Summary + Inline Edit */}
               <div className="grant-applications__profile-check-card">
                 <div className="grant-applications__profile-check-header">
-                  <strong>Your Mandatory Profile Information (used for Level 1 Evaluation)</strong>
+                  <strong>{t("application.profileSummaryTitle")}</strong>
                   <button
                     type="button"
                     className="grant-applications__button grant-applications__button--secondary"
                     onClick={() => setEditingProfileInline((v) => !v)}
                   >
-                    {editingProfileInline ? "Close Profile Editor" : "Update Profile Info"}
+                    {editingProfileInline
+                      ? t("application.closeProfileEditor")
+                      : t("application.updateProfileInfo")}
                   </button>
                 </div>
 
                 {!editingProfileInline ? (
                   <div className="grant-applications__scheme-meta-grid">
                     <div>
-                      <span className="grant-applications__meta-label">Age / DOB:</span>
+                      <span className="grant-applications__meta-label">{t("application.ageDob")}</span>
                       <span>
                         {beneficiaryProfile?.dateOfBirth
-                          ? `${calculateAgeFromDob(beneficiaryProfile.dateOfBirth)} yrs (${beneficiaryProfile.dateOfBirth})`
-                          : "Missing"}
+                          ? `${calculateAgeFromDob(beneficiaryProfile.dateOfBirth)} ${t("common.yrs")} (${beneficiaryProfile.dateOfBirth})`
+                          : t("common.missing")}
                       </span>
                     </div>
                     <div>
-                      <span className="grant-applications__meta-label">Annual Income:</span>
+                      <span className="grant-applications__meta-label">{t("application.annualIncome")}</span>
                       <span>
                         {beneficiaryProfile?.annualIncome != null
                           ? `₹${beneficiaryProfile.annualIncome}`
-                          : "Missing"}
+                          : t("common.missing")}
                       </span>
                     </div>
                     <div>
-                      <span className="grant-applications__meta-label">Category:</span>
-                      <span>{beneficiaryProfile?.category || "Missing"}</span>
+                      <span className="grant-applications__meta-label">{t("application.category")}</span>
+                      <span>
+                        {beneficiaryProfile?.category
+                          ? translateEnum(t, "beneficiaryCategory", beneficiaryProfile.category, beneficiaryProfile.category)
+                          : t("common.missing")}
+                      </span>
                     </div>
                     <div>
-                      <span className="grant-applications__meta-label">Location (District, State):</span>
+                      <span className="grant-applications__meta-label">{t("application.locationDistrictState")}</span>
                       <span>
-                        {[beneficiaryProfile?.district, beneficiaryProfile?.state].filter(Boolean).join(", ") || "Missing"}
+                        {[beneficiaryProfile?.district, beneficiaryProfile?.state].filter(Boolean).join(", ") || t("common.missing")}
                       </span>
                     </div>
                   </div>
                 ) : (
                   <form onSubmit={handleSaveInlineProfile} className="grant-applications__inline-profile-form">
                     <label>
-                      Date of Birth
+                      {t("application.dateOfBirth")}
                       <input
                         type="date"
                         value={profileForm.dateOfBirth}
@@ -1018,7 +1052,7 @@ function GrantApplicationManagement() {
                       />
                     </label>
                     <label>
-                      Annual Income (₹)
+                      {t("application.annualIncomeCurrency")}
                       <input
                         type="number"
                         min="0"
@@ -1029,24 +1063,22 @@ function GrantApplicationManagement() {
                       />
                     </label>
                     <label>
-                      Category
+                      {t("application.categoryLabel")}
                       <select
                         value={profileForm.category}
                         onChange={(e) => setProfileForm((p) => ({ ...p, category: e.target.value }))}
                         required
                       >
-                        <option value="">Select Category</option>
-                        <option value="General">General</option>
-                        <option value="OBC">OBC</option>
-                        <option value="SC">SC</option>
-                        <option value="ST">ST</option>
-                        <option value="EWS">EWS</option>
-                        <option value="Farmer">Farmer</option>
-                        <option value="Other">Other</option>
+                        <option value="">{t("application.selectCategory")}</option>
+                        {INLINE_PROFILE_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {translateEnum(t, "beneficiaryCategory", cat, cat)}
+                          </option>
+                        ))}
                       </select>
                     </label>
                     <label>
-                      State
+                      {t("application.state")}
                       <input
                         type="text"
                         value={profileForm.state}
@@ -1055,7 +1087,7 @@ function GrantApplicationManagement() {
                       />
                     </label>
                     <label>
-                      District
+                      {t("application.district")}
                       <input
                         type="text"
                         value={profileForm.district}
@@ -1068,18 +1100,17 @@ function GrantApplicationManagement() {
                       className="grant-applications__button grant-applications__button--primary"
                       disabled={savingProfile}
                     >
-                      {savingProfile ? "Saving Profile..." : "Save Profile Info"}
+                      {savingProfile ? t("application.savingProfile") : t("application.saveProfileInfo")}
                     </button>
                   </form>
                 )}
               </div>
 
-              {/* Scheme-Specific Mandatory Rules Inputs */}
               {selectedScheme && (selectedScheme.mandatoryRules || []).length > 0 && (
                 <section className="grant-applications__eligibility">
-                  <h4>Scheme-Specific Mandatory Conditions</h4>
+                  <h4>{t("application.mandatoryConditionsHeading")}</h4>
                   <p className="grant-applications__help">
-                    Every mandatory rule below must pass for your application to remain eligible.
+                    {t("application.mandatoryConditionsHelp")}
                   </p>
                   {selectedScheme.mandatoryRules.map((rule) => {
                     const val = form.mandatoryRuleResponses[rule.ruleKey] || "";
@@ -1097,20 +1128,20 @@ function GrantApplicationManagement() {
                       <label key={rule.ruleKey}>
                         <span>
                           {rule.ruleName}
-                          {rule.required ? <span className="grant-applications__required"> *</span> : " (optional)"}
+                          {rule.required ? <span className="grant-applications__required"> *</span> : ` (${t("common.optional").toLowerCase()})`}
                         </span>
                         {rule.description && (
                           <small className="grant-applications__field-hint">{rule.description}</small>
                         )}
                         {rule.ruleType === "BOOLEAN" ? (
                           <select value={val} onChange={(e) => updateRuleVal(e.target.value)}>
-                            <option value="">Select Yes or No</option>
-                            <option value="YES">Yes</option>
-                            <option value="NO">No</option>
+                            <option value="">{t("application.selectYesNo")}</option>
+                            <option value="YES">{t("common.yes")}</option>
+                            <option value="NO">{t("common.no")}</option>
                           </select>
                         ) : rule.ruleType === "SELECT" ? (
                           <select value={val} onChange={(e) => updateRuleVal(e.target.value)}>
-                            <option value="">Select an option</option>
+                            <option value="">{t("application.selectOption")}</option>
                             {(rule.options || []).map((opt) => (
                               <option key={opt} value={opt}>{opt}</option>
                             ))}
@@ -1121,14 +1152,14 @@ function GrantApplicationManagement() {
                             step="0.01"
                             value={val}
                             onChange={(e) => updateRuleVal(e.target.value)}
-                            placeholder="Enter numeric value"
+                            placeholder={t("application.enterNumeric")}
                           />
                         ) : (
                           <input
                             type="text"
                             value={val}
                             onChange={(e) => updateRuleVal(e.target.value)}
-                            placeholder="Enter response"
+                            placeholder={t("application.enterResponse")}
                           />
                         )}
                       </label>
@@ -1138,10 +1169,10 @@ function GrantApplicationManagement() {
               )}
 
               <label>
-                Application Proposal Details <span className="grant-applications__required">*</span>
+                {t("application.proposalDetails")} <span className="grant-applications__required">*</span>
                 <textarea
                   name="applicationDetails"
-                  placeholder="Describe the purpose of your grant application, proposed utilization of funds, and project/need description..."
+                  placeholder={t("application.proposalPlaceholder")}
                   value={form.applicationDetails}
                   onChange={handleChange}
                   maxLength="10000"
@@ -1151,13 +1182,13 @@ function GrantApplicationManagement() {
               </label>
 
               <label>
-                Requested Grant Amount (₹) <span className="grant-applications__required">*</span>
+                {t("application.requestedAmount")} <span className="grant-applications__required">*</span>
                 <input
                   name="requestedAmount"
                   type="number"
                   min="0.01"
                   step="0.01"
-                  placeholder="Enter requested grant amount in ₹"
+                  placeholder={t("application.requestedAmountPlaceholder")}
                   value={form.requestedAmount}
                   onChange={handleChange}
                   required
@@ -1166,14 +1197,14 @@ function GrantApplicationManagement() {
             </div>
           )}
 
-          {/* STEP 2: Weighted Questionnaire */}
           {wizardStep === 2 && (
             <div className="grant-applications__wizard-panel">
-              <h4>Step 2 – Answer the Weighted Questionnaire</h4>
+              <h4>{t("application.step2Heading")}</h4>
               <p className="grant-applications__help">
-                The backend calculates your weighted score from these responses and checks it against the scheme minimum score (
-                {selectedScheme?.minimumEligibilityScore ?? `${selectedScheme?.eligibilityThreshold ?? 0}%`} out of{" "}
-                {selectedScheme?.totalScore ?? "configured total"}).
+                {t("application.step2Help", {
+                  min: selectedScheme?.minimumEligibilityScore ?? `${selectedScheme?.eligibilityThreshold ?? 0}%`,
+                  total: selectedScheme?.totalScore ?? t("application.configuredTotal"),
+                })}
               </p>
 
               {selectedScheme && (selectedScheme.eligibilityQuestions || []).length > 0 ? (
@@ -1185,10 +1216,12 @@ function GrantApplicationManagement() {
                         <div className="grant-applications__question-top">
                           <strong>
                             {qIdx + 1}. {question.questionText}
-                            {question.required ? <span className="grant-applications__required"> *</span> : " (optional)"}
+                            {question.required ? <span className="grant-applications__required"> *</span> : ` (${t("common.optional").toLowerCase()})`}
                           </strong>
                           {question.weight != null && (
-                            <span className="grant-applications__weight-pill">Max Weight: {question.weight} pts</span>
+                            <span className="grant-applications__weight-pill">
+                              {t("application.maxWeight", { weight: question.weight })}
+                            </span>
                           )}
                         </div>
 
@@ -1223,7 +1256,7 @@ function GrantApplicationManagement() {
                             type="number"
                             step="0.01"
                             value={currentVal || ""}
-                            placeholder="Enter numeric value"
+                            placeholder={t("application.enterNumeric")}
                             onChange={(e) => {
                               setForm((c) => ({
                                 ...c,
@@ -1243,7 +1276,7 @@ function GrantApplicationManagement() {
                               setLiveEligibility(null);
                             }}
                           >
-                            <option value="">Select an answer option</option>
+                            <option value="">{t("application.selectAnswerOption")}</option>
                             {(question.answerOptions || []).map((option) => (
                               <option key={option.value} value={option.value}>
                                 {option.label}
@@ -1256,35 +1289,32 @@ function GrantApplicationManagement() {
                   })}
                 </section>
               ) : (
-                <p className="grant-applications__help">No questionnaire items found for the selected scheme.</p>
+                <p className="grant-applications__help">{t("application.noQuestionnaire")}</p>
               )}
             </div>
           )}
 
-          {/* STEP 3: Upload Required Documents */}
           {wizardStep === 3 && (
             <div className="grant-applications__wizard-panel">
-              <h4>Step 3 – Upload Required Documents</h4>
-              <p className="grant-applications__help">
-                Upload clear PDF, PNG, or JPEG copies (max 10 MB each). All required scheme documents must be uploaded to become READY_FOR_VERIFICATION.
-              </p>
+              <h4>{t("application.step3Heading")}</h4>
+              <p className="grant-applications__help">{t("application.step3Help")}</p>
 
               {(selectedScheme?.requiredDocuments || []).length > 0 && (
                 <div className="grant-applications__checklist-upload">
-                  <h5>Mandatory Document Checklist</h5>
+                  <h5>{t("application.mandatoryDocChecklist")}</h5>
                   <ul className="grant-applications__doc-checklist-grid">
                     {selectedScheme.requiredDocuments.map((reqDoc) => {
                       const provided = isDocProvidedInWizard(reqDoc);
                       return (
                         <li key={reqDoc} className={`grant-applications__doc-slot ${provided ? "is-complete" : "is-missing"}`}>
                           <div className="grant-applications__doc-slot-info">
-                            <strong>{reqDoc}</strong>
+                            <strong>{translateEnum(t, "presetDocuments", reqDoc, reqDoc)}</strong>
                             <span className={`grant-applications__status-tag ${provided ? "is-pass" : "is-missing"}`}>
-                              {provided ? "UPLOADED / STAGED" : "MISSING"}
+                              {provided ? t("application.uploadedStaged") : t("application.missingStatus")}
                             </span>
                           </div>
                           <label className="grant-applications__upload-inline-btn">
-                            <span>{provided ? "Replace / Add File" : "Upload File"}</span>
+                            <span>{provided ? t("application.replaceAddFile") : t("application.uploadFile")}</span>
                             <input
                               type="file"
                               accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
@@ -1303,16 +1333,18 @@ function GrantApplicationManagement() {
 
               <div className="grant-applications__upload-inputs" style={{ marginTop: "14px" }}>
                 <label className="grant-applications__upload-doc-type">
-                  Additional Supporting Document Type:
+                  {t("application.additionalDocType")}
                   <select value={selectedDocType} onChange={(e) => setSelectedDocType(e.target.value)}>
-                    <option value="">Other Supporting Document</option>
+                    <option value="">{translateEnum(t, "presetDocuments", "Other Supporting Document")}</option>
                     {(selectedScheme?.requiredDocuments || []).map((doc) => (
-                      <option key={doc} value={doc}>{doc}</option>
+                      <option key={doc} value={doc}>
+                        {translateEnum(t, "presetDocuments", doc, doc)}
+                      </option>
                     ))}
                   </select>
                 </label>
                 <label className="grant-applications__upload-file-btn">
-                  Attach Supporting File:
+                  {t("application.attachSupportingFile")}
                   <input
                     type="file"
                     accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
@@ -1326,18 +1358,20 @@ function GrantApplicationManagement() {
 
               {documentsToUpload.length > 0 && (
                 <div className="grant-applications__staged-docs">
-                  <h5>Staged Documents ({documentsToUpload.length}):</h5>
+                  <h5>{t("application.stagedDocsTitle", { count: documentsToUpload.length })}</h5>
                   <ul>
                     {documentsToUpload.map((item, idx) => (
                       <li key={idx}>
-                        <span className="grant-applications__doc-type-badge">{item.documentType}</span>{" "}
-                        <strong>{item.file.name}</strong> ({(item.file.size / 1024).toFixed(1)} KB)
+                        <span className="grant-applications__doc-type-badge">
+                          {translateEnum(t, "presetDocuments", item.documentType, item.documentType)}
+                        </span>{" "}
+                        <strong>{item.file.name}</strong> ({(item.file.size / 1024).toFixed(1)} {t("common.kb")})
                         <button
                           type="button"
                           className="grant-applications__doc-remove-btn"
                           onClick={() => handleRemoveFileToUpload(idx)}
                         >
-                          ✕ Remove
+                          ✕ {t("common.remove")}
                         </button>
                       </li>
                     ))}
@@ -1347,23 +1381,22 @@ function GrantApplicationManagement() {
             </div>
           )}
 
-          {/* STEP 4: Review and Submit */}
           {wizardStep === 4 && (
             <div className="grant-applications__wizard-panel">
-              <h4>Step 4 – Review and Submit Application</h4>
-              <p className="grant-applications__help">
-                Review your information and backend eligibility evaluation before final submission.
-              </p>
+              <h4>{t("application.step4Heading")}</h4>
+              <p className="grant-applications__help">{t("application.step4Help")}</p>
 
               <div className="grant-applications__review-summary-grid">
-                <div><strong>Scheme:</strong> {selectedScheme?.schemeName}</div>
-                <div><strong>Requested Amount:</strong> ₹{form.requestedAmount}</div>
+                <div><strong>{t("application.reviewScheme")}</strong> {selectedScheme?.schemeName}</div>
+                <div><strong>{t("application.reviewRequestedAmount")}</strong> ₹{form.requestedAmount}</div>
                 <div className="grant-applications__detail-wide">
-                  <strong>Proposal Details:</strong> {form.applicationDetails}
+                  <strong>{t("application.reviewProposalDetails")}</strong> {form.applicationDetails}
                 </div>
                 <div>
-                  <strong>Documents Staged / Attached:</strong>{" "}
-                  {editingExistingDocs.length + documentsToUpload.length} file(s)
+                  <strong>{t("application.reviewDocsAttached")}</strong>{" "}
+                  {t("application.fileCount", {
+                    count: editingExistingDocs.length + documentsToUpload.length,
+                  })}
                 </div>
               </div>
 
@@ -1374,17 +1407,21 @@ function GrantApplicationManagement() {
                   onClick={handleRunEligibilityCheck}
                   disabled={checkingEligibility}
                 >
-                  {checkingEligibility ? "Evaluating..." : "↻ Refresh Backend Eligibility Preview"}
+                  {checkingEligibility
+                    ? t("application.evaluating")
+                    : t("application.refreshEvalPreview")}
                 </button>
               </div>
 
               {liveEligibility && (
-                <ThreeLevelEvaluationCard evaluation={liveEligibility} title="Backend Pre-Submission Eligibility Check" />
+                <ThreeLevelEvaluationCard
+                  evaluation={liveEligibility}
+                  title={t("application.evalPreviewTitle")}
+                />
               )}
             </div>
           )}
 
-          {/* Wizard Navigation Footer */}
           <div className="grant-applications__form-actions">
             {wizardStep > 1 && (
               <button
@@ -1393,7 +1430,7 @@ function GrantApplicationManagement() {
                 onClick={() => setWizardStep((s) => Math.max(1, s - 1))}
                 disabled={saving}
               >
-                ← Previous Step
+                {t("application.previousStep")}
               </button>
             )}
             <button
@@ -1402,7 +1439,11 @@ function GrantApplicationManagement() {
               onClick={handleSaveDraft}
               disabled={saving || !form.schemeId}
             >
-              {saving ? "Saving..." : editingId ? "Update Draft" : "Save as Draft"}
+              {saving
+                ? t("common.saving")
+                : editingId
+                  ? t("application.updateDraft")
+                  : t("application.saveAsDraft")}
             </button>
             {wizardStep < 4 ? (
               <button
@@ -1411,7 +1452,7 @@ function GrantApplicationManagement() {
                 onClick={handleNextStep}
                 disabled={saving || availableSchemes.length === 0}
               >
-                Next Step →
+                {t("application.nextStep")}
               </button>
             ) : (
               <button
@@ -1420,7 +1461,9 @@ function GrantApplicationManagement() {
                 onClick={handleConfirmSubmit}
                 disabled={saving}
               >
-                {saving ? "Evaluating & Submitting..." : "Submit Application & View Result"}
+                {saving
+                  ? t("application.evaluatingSubmitting")
+                  : t("application.submitAndViewResult")}
               </button>
             )}
             {editingId && (
@@ -1430,19 +1473,18 @@ function GrantApplicationManagement() {
                 onClick={resetForm}
                 disabled={saving}
               >
-                Cancel Edit
+                {t("application.cancelEdit")}
               </button>
             )}
           </div>
         </div>
       )}
 
-      {/* Applications Table & Search Filter */}
       <div className="grant-applications__toolbar">
         <div className="grant-applications__search-bar">
           <input
             type="text"
-            placeholder="Search by reference #, scheme, beneficiary..."
+            placeholder={t("application.searchPlaceholder")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -1450,7 +1492,7 @@ function GrantApplicationManagement() {
 
         {isAdmin && (
           <div className="grant-applications__filters">
-            <label htmlFor="application-status-filter">Status Filter:</label>
+            <label htmlFor="application-status-filter">{t("application.statusFilterLabel")}</label>
             <select
               id="application-status-filter"
               value={statusFilter}
@@ -1459,15 +1501,15 @@ function GrantApplicationManagement() {
                 setStatusFilter(event.target.value);
               }}
             >
-              <option value="">All statuses</option>
+              <option value="">{t("application.allStatuses")}</option>
               {APPLICATION_STATUSES.map((status) => (
                 <option key={status} value={status}>
-                  {status.replaceAll("_", " ")}
+                  {translateEnum(t, "applicationStatus", status)}
                 </option>
               ))}
             </select>
             <span>
-              {pageInfo.totalElements} record{pageInfo.totalElements === 1 ? "" : "s"}
+              {t("application.recordCount", { count: pageInfo.totalElements })}
             </span>
           </div>
         )}
@@ -1477,35 +1519,35 @@ function GrantApplicationManagement() {
         <table className="grant-applications__table">
           <thead>
             <tr>
-              <th scope="col">Reference #</th>
-              {!isBeneficiary && <th scope="col">Beneficiary</th>}
-              <th scope="col">Scheme</th>
-              <th scope="col">Eligibility Evaluation</th>
-              <th scope="col">Requested Amount</th>
-              <th scope="col">Submitted Date</th>
-              <th scope="col">Current Status</th>
-              <th scope="col">Actions</th>
+              <th scope="col">{t("application.colReference")}</th>
+              {!isBeneficiary && <th scope="col">{t("application.colBeneficiary")}</th>}
+              <th scope="col">{t("application.colScheme")}</th>
+              <th scope="col">{t("application.colEligibilityEval")}</th>
+              <th scope="col">{t("application.colRequestedAmount")}</th>
+              <th scope="col">{t("application.colSubmittedDate")}</th>
+              <th scope="col">{t("application.colCurrentStatus")}</th>
+              <th scope="col">{t("application.colActions")}</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
                 <td className="grant-applications__table-message" colSpan={isAdmin ? 8 : 7}>
-                  Loading grant applications...
+                  {t("application.loadingApps")}
                 </td>
               </tr>
             ) : error ? (
               <tr>
                 <td className="grant-applications__table-message" colSpan={isAdmin ? 8 : 7}>
-                  Applications could not be loaded.
+                  {t("application.couldNotLoad")}
                 </td>
               </tr>
             ) : filteredApplications.length === 0 ? (
               <tr>
                 <td className="grant-applications__table-message" colSpan={isAdmin ? 8 : 7}>
                   {statusFilter || searchQuery
-                    ? "No grant applications found matching your criteria."
-                    : "No grant applications recorded yet."}
+                    ? t("application.emptyMatching")
+                    : t("application.emptyNone")}
                 </td>
               </tr>
             ) : (
@@ -1521,21 +1563,21 @@ function GrantApplicationManagement() {
                   <td>
                     {application.eligibilityEvaluation ? (
                       <span className={`grant-applications__eligibility-pill grant-applications__eligibility-pill--${statusPillTone(application.eligibilityEvaluation.eligibilityStatus)}`}>
-                        {application.eligibilityEvaluation.eligibilityStatus} · {application.eligibilityEvaluation.pointsEarned ?? 0}/{application.eligibilityEvaluation.maximumAvailablePoints ?? 0} ({application.eligibilityEvaluation.scoreOutOf100 ?? "—"}%)
+                        {translateEnum(t, "eligibilityStatus", application.eligibilityEvaluation.eligibilityStatus)} · {application.eligibilityEvaluation.pointsEarned ?? 0}/{application.eligibilityEvaluation.maximumAvailablePoints ?? 0} ({application.eligibilityEvaluation.scoreOutOf100 ?? "—"}%)
                       </span>
                     ) : (
-                      <span className="grant-applications__eligibility-pill">Not evaluated</span>
+                      <span className="grant-applications__eligibility-pill">{t("application.notEvaluated")}</span>
                     )}
                   </td>
                   <td>₹{application.requestedAmount}</td>
                   <td>
                     {application.submittedAt
-                      ? new Date(application.submittedAt).toLocaleDateString()
-                      : "Draft (Unsubmitted)"}
+                      ? formatLocalizedDate(application.submittedAt, i18n.language)
+                      : t("application.draftUnsubmitted")}
                   </td>
                   <td>
                     <span className={`grant-applications__status grant-applications__status--${statusPillTone(application.status)}`}>
-                      {application.status.replaceAll("_", " ")}
+                      {translateEnum(t, "applicationStatus", application.status)}
                     </span>
                   </td>
                   <td>
@@ -1545,7 +1587,7 @@ function GrantApplicationManagement() {
                         type="button"
                         onClick={() => handleViewDetails(application.id)}
                       >
-                        Step 5: Result & Details
+                        {t("application.resultDetailsBtn")}
                       </button>
                       {isBeneficiary &&
                         ["DRAFT", "DOCUMENTS_PENDING", "READY_FOR_VERIFICATION", "NEEDS_CORRECTION"].includes(application.status) && (
@@ -1556,7 +1598,9 @@ function GrantApplicationManagement() {
                                 type="button"
                                 onClick={() => handleEdit(application)}
                               >
-                                {application.status === "NEEDS_CORRECTION" ? "Correct" : "Edit"}
+                                {application.status === "NEEDS_CORRECTION"
+                                  ? t("application.correctBtn")
+                                  : t("common.edit")}
                               </button>
                             )}
                             <button
@@ -1565,7 +1609,9 @@ function GrantApplicationManagement() {
                               onClick={() => handleSubmitDraft(application)}
                               disabled={editingId === application.id}
                             >
-                              {application.status === "READY_FOR_VERIFICATION" ? "Send to Verification" : "Submit"}
+                              {application.status === "READY_FOR_VERIFICATION"
+                                ? t("application.sendToVerification")
+                                : t("application.submitBtn")}
                             </button>
                             {application.status === "DRAFT" && (
                               <button
@@ -1573,7 +1619,7 @@ function GrantApplicationManagement() {
                                 type="button"
                                 onClick={() => handleDeleteDraft(application)}
                               >
-                                Delete
+                                {t("common.delete")}
                               </button>
                             )}
                           </>
@@ -1586,7 +1632,7 @@ function GrantApplicationManagement() {
                             type="button"
                             onClick={() => handleWithdraw(application)}
                           >
-                            Withdraw
+                            {t("application.withdrawBtn")}
                           </button>
                         )}
                     </div>
@@ -1599,28 +1645,32 @@ function GrantApplicationManagement() {
       </div>
 
       {isAdmin && pageInfo.totalPages > 1 && (
-        <nav className="grant-applications__pagination" aria-label="Application pages">
+        <nav className="grant-applications__pagination" aria-label={t("application.paginationAria")}>
           <button
             className="grant-applications__button grant-applications__button--secondary"
             type="button"
             onClick={() => setPage((current) => Math.max(0, current - 1))}
             disabled={page === 0 || loading}
           >
-            Previous
+            {t("common.previous")}
           </button>
-          <span>Page {page + 1} of {pageInfo.totalPages}</span>
+          <span>
+            {t("common.pageOf", {
+              current: page + 1,
+              total: pageInfo.totalPages,
+            })}
+          </span>
           <button
             className="grant-applications__button grant-applications__button--secondary"
             type="button"
             onClick={() => setPage((current) => Math.min(pageInfo.totalPages - 1, current + 1))}
             disabled={page + 1 >= pageInfo.totalPages || loading}
           >
-            Next
+            {t("common.next")}
           </button>
         </nav>
       )}
 
-      {/* STEP 5: Eligibility Evaluation Result & Application Details */}
       {(detailsLoading || detailsError || selectedApplication) && (
         <section
           className="grant-applications__details"
@@ -1630,22 +1680,24 @@ function GrantApplicationManagement() {
           <div className="grant-applications__details-header">
             <div>
               <h3 id="application-details-heading">
-                Step 5 – Eligibility Evaluation Result & Application Tracking
+                {t("application.step5Heading")}
               </h3>
               {selectedApplication && (
                 <span className="grant-applications__ref-badge-lg">
-                  Ref: {selectedApplication.referenceNumber || `APP-${selectedApplication.id}`}
+                  {t("application.refBadge", {
+                    ref: selectedApplication.referenceNumber || `APP-${selectedApplication.id}`,
+                  })}
                 </span>
               )}
             </div>
             {selectedApplication && (
               <span className={`grant-applications__status grant-applications__status--${statusPillTone(selectedApplication.status)}`}>
-                {selectedApplication.status.replaceAll("_", " ")}
+                {translateEnum(t, "applicationStatus", selectedApplication.status)}
               </span>
             )}
           </div>
 
-          {detailsLoading && <p>Loading application details...</p>}
+          {detailsLoading && <p>{t("application.loadingDetails")}</p>}
           {detailsError && (
             <div className="grant-applications__notice grant-applications__notice--error" role="alert">
               <span>{detailsError}</span>
@@ -1654,37 +1706,41 @@ function GrantApplicationManagement() {
 
           {selectedApplication && (
             <>
-              {/* Three-Level Eligibility Evaluation Result */}
               {selectedApplication.eligibilityEvaluation ? (
                 <ThreeLevelEvaluationCard
                   evaluation={selectedApplication.eligibilityEvaluation}
-                  title="Three-Level Eligibility Evaluation Breakdown"
+                  title={t("application.threeLevelBreakdown")}
                 />
               ) : (
                 <section className="grant-applications__eligibility-result">
-                  <h4>Three-Level Eligibility Evaluation</h4>
-                  <p>Eligibility evaluation will be performed upon saving or submitting.</p>
+                  <h4>{t("application.threeLevelTitle")}</h4>
+                  <p>{t("application.evalOnSave")}</p>
                 </section>
               )}
 
-              {/* Direct Upload Missing Documents Panel for DOCUMENTS_PENDING */}
               {isBeneficiary &&
                 ["DOCUMENTS_PENDING", "DRAFT", "NEEDS_CORRECTION"].includes(selectedApplication.status) &&
                 (selectedApplication.eligibilityEvaluation?.missingDocuments || []).length > 0 && (
                   <section className="grant-applications__pending-upload-card">
-                    <h4>Upload Missing Required Documents</h4>
+                    <h4>{t("application.uploadMissingTitle")}</h4>
                     <p className="grant-applications__help">
-                      Upload the missing documents below. Once all required documents are uploaded, the application becomes READY_FOR_VERIFICATION.
+                      {t("application.uploadMissingHelp")}
                     </p>
                     <ul className="grant-applications__doc-checklist-grid">
                       {selectedApplication.eligibilityEvaluation.missingDocuments.map((missingDoc) => (
                         <li key={missingDoc} className="grant-applications__doc-slot is-missing">
                           <div className="grant-applications__doc-slot-info">
-                            <strong>{missingDoc}</strong>
-                            <span className="grant-applications__status-tag is-missing">MISSING</span>
+                            <strong>{translateEnum(t, "presetDocuments", missingDoc, missingDoc)}</strong>
+                            <span className="grant-applications__status-tag is-missing">
+                              {t("application.missingStatus")}
+                            </span>
                           </div>
                           <label className="grant-applications__upload-inline-btn">
-                            <span>{uploadingPendingDoc ? "Uploading..." : "Upload Missing File"}</span>
+                            <span>
+                              {uploadingPendingDoc
+                                ? t("application.uploading")
+                                : t("application.uploadMissingFile")}
+                            </span>
                             <input
                               type="file"
                               disabled={uploadingPendingDoc}
@@ -1700,22 +1756,19 @@ function GrantApplicationManagement() {
 
               {isBeneficiary && selectedApplication.status === "READY_FOR_VERIFICATION" && (
                 <div className="grant-applications__ready-banner">
-                  <span>
-                    All required documents are uploaded and all three eligibility levels passed!
-                  </span>
+                  <span>{t("application.readyBannerText")}</span>
                   <button
                     type="button"
                     className="grant-applications__button grant-applications__button--primary"
                     onClick={() => handleSubmitDraft(selectedApplication)}
                   >
-                    Proceed to Officer Verification Routing →
+                    {t("application.proceedVerification")}
                   </button>
                 </div>
               )}
 
-              {/* Visual Stage Progression Stepper */}
               <div className="grant-applications__stepper-card">
-                <h4>Verification Workflow Progression</h4>
+                <h4>{t("application.progressionTitle")}</h4>
                 <div className="grant-applications__stepper">
                   {getStageSteps(selectedApplication).map((step, idx) => (
                     <div
@@ -1729,51 +1782,65 @@ function GrantApplicationManagement() {
                 </div>
               </div>
 
-              {/* Application Core Details Grid */}
               <dl className="grant-applications__details-grid">
                 <div>
-                  <dt>Reference Number</dt>
+                  <dt>{t("application.referenceNumber")}</dt>
                   <dd><strong>{selectedApplication.referenceNumber || `APP-${selectedApplication.id}`}</strong></dd>
                 </div>
                 {!isBeneficiary && (
                   <div>
-                    <dt>Beneficiary</dt>
+                    <dt>{t("application.beneficiary")}</dt>
                     <dd>{selectedApplication.beneficiaryName || "—"}</dd>
                   </div>
                 )}
-                <div><dt>Scheme Name</dt><dd>{selectedApplication.schemeName || "—"}</dd></div>
-                <div><dt>Requested Grant</dt><dd>₹{selectedApplication.requestedAmount}</dd></div>
-                <div><dt>Current Review Stage</dt><dd>{selectedApplication.workflowStage || "Not routed to verification"}</dd></div>
-                <div><dt>Assigned Officer</dt><dd>{selectedApplication.assignedOfficerName || "—"}</dd></div>
+                <div><dt>{t("application.schemeName")}</dt><dd>{selectedApplication.schemeName || "—"}</dd></div>
+                <div><dt>{t("application.requestedGrant")}</dt><dd>₹{selectedApplication.requestedAmount}</dd></div>
                 <div>
-                  <dt>Submitted Date</dt>
+                  <dt>{t("application.currentReviewStage")}</dt>
+                  <dd>
+                    {selectedApplication.workflowStage
+                      ? translateEnum(t, "officerLevel", selectedApplication.workflowStage, selectedApplication.workflowStage)
+                      : t("application.notRouted")}
+                  </dd>
+                </div>
+                <div><dt>{t("application.assignedOfficer")}</dt><dd>{selectedApplication.assignedOfficerName || "—"}</dd></div>
+                <div>
+                  <dt>{t("application.submittedDate")}</dt>
                   <dd>
                     {selectedApplication.submittedAt
-                      ? new Date(selectedApplication.submittedAt).toLocaleString()
-                      : "Draft (Not Submitted)"}
+                      ? formatLocalizedDateTime(selectedApplication.submittedAt, i18n.language)
+                      : t("application.draftNotSubmitted")}
                   </dd>
                 </div>
                 <div className="grant-applications__detail-wide">
-                  <dt>Application Details & Proposal</dt>
+                  <dt>{t("application.detailsProposal")}</dt>
                   <dd>{selectedApplication.applicationDetails}</dd>
                 </div>
               </dl>
 
-              {/* Submitted Documents Section */}
               <section className="grant-applications__docs-view-section">
-                <h4>Submitted Supporting Documents ({selectedApplication.documents?.length || 0})</h4>
+                <h4>
+                  {t("application.submittedDocsTitle", {
+                    count: selectedApplication.documents?.length || 0,
+                  })}
+                </h4>
                 {selectedApplication.documents?.length > 0 ? (
                   <ul className="grant-applications__docs-list">
                     {selectedApplication.documents.map((doc) => (
                       <li key={doc.id} className="grant-applications__doc-row">
                         <div className="grant-applications__doc-info">
                           {doc.documentType && (
-                            <span className="grant-applications__doc-type-pill">{doc.documentType}</span>
+                            <span className="grant-applications__doc-type-pill">
+                              {translateEnum(t, "presetDocuments", doc.documentType, doc.documentType)}
+                            </span>
                           )}
                           <strong>{doc.fileName}</strong>
                           <small>
-                            ({(doc.fileSize / 1024).toFixed(1)} KB) · Uploaded by {doc.uploadedBy} on{" "}
-                            {new Date(doc.uploadedAt).toLocaleDateString()}
+                            ({(doc.fileSize / 1024).toFixed(1)} {t("common.kb")}) ·{" "}
+                            {t("application.uploadedByOn", {
+                              user: doc.uploadedBy,
+                              date: formatLocalizedDate(doc.uploadedAt, i18n.language),
+                            })}
                           </small>
                         </div>
                         <div className="grant-applications__doc-actions">
@@ -1782,14 +1849,14 @@ function GrantApplicationManagement() {
                             type="button"
                             onClick={() => handleDocumentPreview(selectedApplication.id, doc)}
                           >
-                            Preview
+                            {t("common.preview")}
                           </button>
                           <button
                             className="grant-applications__button grant-applications__button--secondary"
                             type="button"
                             onClick={() => handleDocumentDownload(selectedApplication.id, doc)}
                           >
-                            Download
+                            {t("common.download")}
                           </button>
                           {isBeneficiary && ["DRAFT", "DOCUMENTS_PENDING", "READY_FOR_VERIFICATION", "NEEDS_CORRECTION"].includes(selectedApplication.status) && (
                             <button
@@ -1797,7 +1864,7 @@ function GrantApplicationManagement() {
                               type="button"
                               onClick={() => handleDeleteExistingDocument(doc.id)}
                             >
-                              Delete
+                              {t("common.delete")}
                             </button>
                           )}
                         </div>
@@ -1805,11 +1872,10 @@ function GrantApplicationManagement() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="grant-applications__help">No documents uploaded yet for this application.</p>
+                  <p className="grant-applications__help">{t("application.noDocsUploaded")}</p>
                 )}
               </section>
 
-              {/* Document Preview Lightbox Modal */}
               {documentPreview && (
                 <section
                   className="grant-applications__document-preview"
@@ -1824,7 +1890,7 @@ function GrantApplicationManagement() {
                       type="button"
                       onClick={closeDocumentPreview}
                     >
-                      Close
+                      {t("common.close")}
                     </button>
                   </div>
                   {documentPreview.contentType?.startsWith("image/") ? (
@@ -1835,9 +1901,8 @@ function GrantApplicationManagement() {
                 </section>
               )}
 
-              {/* Review & Status Audit History */}
               <section className="grant-applications__history-section">
-                <h4>Audit & Verification History</h4>
+                <h4>{t("application.auditHistoryTitle")}</h4>
                 {selectedApplication.verificationHistory?.length ||
                 selectedApplication.statusHistory?.length ? (
                   <ol className="grant-applications__history-timeline">
@@ -1855,25 +1920,44 @@ function GrantApplicationManagement() {
                       .map((item) => (
                         <li key={`${item.timelineType}-${item.id}`} className="grant-applications__history-item">
                           <span className="grant-applications__history-time">
-                            {new Date(item.createdAt).toLocaleString()}
+                            {formatLocalizedDateTime(item.createdAt, i18n.language)}
                           </span>
                           <div className="grant-applications__history-body">
                             <strong>
-                              {item.timelineType === "verification" ? `[${item.stage}] ` : ""}
-                              {item.action?.replaceAll("_", " ")}
+                              {item.timelineType === "verification"
+                                ? `[${translateEnum(t, "officerLevelShort", item.stage, item.stage)}] `
+                                : ""}
+                              {item.timelineType === "verification"
+                                ? translateEnum(t, "decision", item.action, item.action?.replaceAll("_", " "))
+                                : item.action?.replaceAll("_", " ")}
                             </strong>{" "}
-                            by <em>{item.actorName || "System"}</em>
+                            {t("application.byActor")} <em>{item.actorName || t("common.system")}</em>
                             {item.previousStatus || item.newStatus ? (
-                              <span> · {item.previousStatus || "—"} → {item.newStatus || "—"}</span>
+                              <span>
+                                {" "}
+                                · {item.previousStatus ? translateEnum(t, "applicationStatus", item.previousStatus) : "—"} →{" "}
+                                {item.newStatus ? translateEnum(t, "applicationStatus", item.newStatus) : "—"}
+                              </span>
                             ) : null}
-                            {item.nextStage ? <span> · Next Stage: {item.nextStage}</span> : null}
-                            {item.remarks && <p className="grant-applications__history-remarks">Remarks: {item.remarks}</p>}
+                            {item.nextStage ? (
+                              <span>
+                                {" "}
+                                · {t("application.nextStage", {
+                                  stage: translateEnum(t, "officerLevelShort", item.nextStage, item.nextStage),
+                                })}
+                              </span>
+                            ) : null}
+                            {item.remarks && (
+                              <p className="grant-applications__history-remarks">
+                                {t("application.remarksPrefix", { remarks: item.remarks })}
+                              </p>
+                            )}
                           </div>
                         </li>
                       ))}
                   </ol>
                 ) : (
-                  <p className="grant-applications__help">Application has not entered verification review yet.</p>
+                  <p className="grant-applications__help">{t("application.notInVerification")}</p>
                 )}
               </section>
             </>
@@ -1885,6 +1969,7 @@ function GrantApplicationManagement() {
 }
 
 function ThreeLevelEvaluationCard({ evaluation, title }) {
+  const { t, i18n } = useTranslation();
   const mandatoryStatus = evaluation.mandatoryLevelStatus || (evaluation.failedCriteria?.length > 0 ? "FAIL" : "PASS");
   const questionnaireStatus = evaluation.questionnaireLevelStatus || "—";
   const documentStatus = evaluation.documentLevelStatus || (evaluation.missingDocuments?.length > 0 ? "INCOMPLETE" : "COMPLETE");
@@ -1898,38 +1983,51 @@ function ThreeLevelEvaluationCard({ evaluation, title }) {
       <div className="grant-applications__eligibility-header-bar">
         <h4>{title}</h4>
         <span className={`grant-applications__eligibility-pill grant-applications__eligibility-pill--${statusPillTone(evaluation.eligibilityStatus)}`}>
-          Overall Result: {evaluation.eligibilityStatus}
+          {t("application.overallResult", {
+            status: translateEnum(t, "eligibilityStatus", evaluation.eligibilityStatus),
+          })}
         </span>
       </div>
 
-      {/* Three-Level Summary Cards */}
       <div className="grant-applications__levels-summary-grid">
         <div className={`grant-applications__level-summary-card is-${statusPillTone(mandatoryStatus)}`}>
-          <span className="grant-applications__level-label">Level 1 · Mandatory Rules</span>
-          <strong>{mandatoryStatus}</strong>
-          <small>{evaluation.failedCriteria?.length || 0} failed rule(s)</small>
+          <span className="grant-applications__level-label">{t("application.level1CardLabel")}</span>
+          <strong>{translateEnum(t, "eligibilityStatus", mandatoryStatus)}</strong>
+          <small>
+            {t("application.failedRulesCount", {
+              count: evaluation.failedCriteria?.length || 0,
+            })}
+          </small>
         </div>
         <div className={`grant-applications__level-summary-card is-${statusPillTone(questionnaireStatus)}`}>
-          <span className="grant-applications__level-label">Level 2 · Weighted Score</span>
+          <span className="grant-applications__level-label">{t("application.level2CardLabel")}</span>
           <strong>
             {evaluation.pointsEarned ?? 0} / {evaluation.maximumAvailablePoints ?? 0} ({evaluation.scoreOutOf100 ?? 0}%)
           </strong>
-          <small>Minimum required: {minScoreDisplay}</small>
+          <small>{t("application.minRequired", { min: minScoreDisplay })}</small>
         </div>
         <div className={`grant-applications__level-summary-card is-${statusPillTone(documentStatus)}`}>
-          <span className="grant-applications__level-label">Level 3 · Required Documents</span>
-          <strong>{documentStatus}</strong>
-          <small>{evaluation.missingDocuments?.length || 0} missing document(s)</small>
+          <span className="grant-applications__level-label">{t("application.level3CardLabel")}</span>
+          <strong>{translateEnum(t, "eligibilityStatus", documentStatus)}</strong>
+          <small>
+            {t("application.missingDocsCount", {
+              count: evaluation.missingDocuments?.length || 0,
+            })}
+          </small>
         </div>
       </div>
 
       <div className="grant-applications__meter-box">
         <div className="grant-applications__meter-info">
           <span>
-            Questionnaire Score: <strong>{evaluation.pointsEarned ?? 0} / {evaluation.maximumAvailablePoints ?? 0} pts</strong> ({evaluation.scoreOutOf100 ?? 0}%)
+            {t("application.questionnaireScore")}{" "}
+            <strong>
+              {evaluation.pointsEarned ?? 0} / {evaluation.maximumAvailablePoints ?? 0} {t("common.pts")}
+            </strong>{" "}
+            ({evaluation.scoreOutOf100 ?? 0}%)
           </span>
           <span>
-            Minimum Score Required: <strong>{minScoreDisplay}</strong>
+            {t("application.minScoreRequired")} <strong>{minScoreDisplay}</strong>
           </span>
         </div>
         <div className="grant-applications__meter-track">
@@ -1938,35 +2036,41 @@ function ThreeLevelEvaluationCard({ evaluation, title }) {
             style={{ width: `${Math.min(100, evaluation.scoreOutOf100 || 0)}%` }}
           />
         </div>
-        <p className="grant-applications__meter-exp"><strong>Decision:</strong> {evaluation.explanation}</p>
+        <p className="grant-applications__meter-exp">
+          <strong>{t("application.decisionLabel")}</strong> {evaluation.explanation}
+        </p>
         {evaluation.nextStep && (
           <p className="grant-applications__next-step-box">
-            <strong>Next Step:</strong> {evaluation.nextStep}
+            <strong>{t("application.nextStepLabel")}</strong> {evaluation.nextStep}
           </p>
         )}
         {evaluation.evaluatedAt && (
           <small className="grant-applications__crit-diff">
-            Evaluated at: {new Date(evaluation.evaluatedAt).toLocaleString()}
+            {t("application.evaluatedAt", {
+              date: formatLocalizedDateTime(evaluation.evaluatedAt, i18n.language),
+            })}
           </small>
         )}
       </div>
 
-      {/* Level 1 Mandatory Rules Details */}
       <div className="grant-applications__criteria-box">
-        <h5>Level 1 – Mandatory Eligibility Rules Result:</h5>
+        <h5>{t("application.level1ResultsTitle")}</h5>
         <ul className="grant-applications__criteria-list">
           {(evaluation.mandatoryCriteriaResults || []).map((crit, idx) => (
             <li key={`${crit.criterion}-${idx}`} className={`grant-applications__crit-item is-${crit.status?.toLowerCase()}`}>
               <div className="grant-applications__crit-header">
                 <strong>{crit.criterion}</strong>
                 <span className={`grant-applications__status-tag is-${crit.status?.toLowerCase()}`}>
-                  {crit.status}
+                  {translateEnum(t, "eligibilityStatus", crit.status, crit.status)}
                 </span>
               </div>
               <span className="grant-applications__crit-exp">{crit.explanation}</span>
               {(crit.expected || crit.actual) && (
                 <small className="grant-applications__crit-diff">
-                  Expected: {crit.expected || "—"} | Provided: {crit.actual || "—"}
+                  {t("application.expectedActual", {
+                    expected: crit.expected || "—",
+                    actual: crit.actual || "—",
+                  })}
                 </small>
               )}
             </li>
@@ -1974,19 +2078,19 @@ function ThreeLevelEvaluationCard({ evaluation, title }) {
         </ul>
       </div>
 
-      {/* Level 2 Weighted Questionnaire Breakdown */}
       {(evaluation.customQuestionResults || []).length > 0 && (
         <div className="grant-applications__criteria-box">
-          <h5>Level 2 – Weighted Questionnaire Breakdown:</h5>
+          <h5>{t("application.level2BreakdownTitle")}</h5>
           <ul className="grant-applications__criteria-list">
             {evaluation.customQuestionResults.map((q) => (
               <li key={q.questionId} className="grant-applications__crit-item">
                 <div className="grant-applications__crit-header">
                   <span>{q.questionText}</span>
-                  <strong>{q.pointsEarned} / {q.maximumAvailablePoints} pts</strong>
+                  <strong>{q.pointsEarned} / {q.maximumAvailablePoints} {t("common.pts")}</strong>
                 </div>
                 <span className="grant-applications__crit-exp">
-                  Answer: <em>{q.answer || "Not answered"}</em> — {q.explanation}
+                  {t("application.answerPrefix")}{" "}
+                  <em>{q.answer || t("application.notAnswered")}</em> — {q.explanation}
                 </span>
               </li>
             ))}
@@ -1994,27 +2098,30 @@ function ThreeLevelEvaluationCard({ evaluation, title }) {
         </div>
       )}
 
-      {/* Level 3 Missing Documents */}
       {evaluation.missingDocuments?.length > 0 && (
         <div className="grant-applications__missing-alert-box">
-          <h5>Level 3 – Missing Required Documents:</h5>
+          <h5>{t("application.level3MissingTitle")}</h5>
           <ul>
             {evaluation.missingDocuments.map((doc) => (
-              <li key={doc}>{doc}</li>
+              <li key={doc}>{translateEnum(t, "presetDocuments", doc, doc)}</li>
             ))}
           </ul>
         </div>
       )}
 
-      {/* Traceability Snapshot */}
       {evaluation.schemeSnapshot && (
         <div className="grant-applications__snapshot-box">
-          <h5>Stored Scheme Eligibility Configuration Snapshot (Traceability):</h5>
+          <h5>{t("application.snapshotTitle")}</h5>
           <small>
-            Scheme: {evaluation.schemeSnapshot.schemeName} |
-            Total Score: {evaluation.schemeSnapshot.totalScore ?? evaluation.maximumAvailablePoints} |
-            Min Score: {evaluation.schemeSnapshot.minimumEligibilityScore ?? `${evaluation.schemeSnapshot.eligibilityThreshold}%`} |
-            Required Docs: {(evaluation.schemeSnapshot.requiredDocuments || []).join(", ") || "None"}
+            {t("application.snapshotSummary", {
+              scheme: evaluation.schemeSnapshot.schemeName,
+              total: evaluation.schemeSnapshot.totalScore ?? evaluation.maximumAvailablePoints,
+              min: evaluation.schemeSnapshot.minimumEligibilityScore ?? `${evaluation.schemeSnapshot.eligibilityThreshold}%`,
+              docs:
+                (evaluation.schemeSnapshot.requiredDocuments || [])
+                  .map((d) => translateEnum(t, "presetDocuments", d, d))
+                  .join(", ") || t("common.none"),
+            })}
           </small>
         </div>
       )}

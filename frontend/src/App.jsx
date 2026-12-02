@@ -95,17 +95,17 @@ function App() {
             <Route path="/admin/workflow-settings" element={<WorkflowSettings />} handle={{ pageTitle: "Workflow Settings" }} />
             <Route
               path="/admin/disbursement"
-              element={<DashboardPlaceholder title="Grant Disbursement" />}
+              element={<DashboardPlaceholder section="disbursement" titleKey="nav.grantDisbursement" />}
               handle={{ pageTitle: "Grant Disbursement" }}
             />
             <Route
               path="/admin/reports"
-              element={<DashboardPlaceholder title="Reports and Analytics" />}
+              element={<DashboardPlaceholder section="reports" titleKey="nav.reportsAnalytics" />}
               handle={{ pageTitle: "Reports and Analytics" }}
             />
             <Route
               path="/admin/profile"
-              element={<DashboardPlaceholder title="Profile" />}
+              element={<DashboardPlaceholder section="profile" titleKey="nav.profile" />}
               handle={{ pageTitle: "Profile" }}
             />
           </Route>
@@ -145,7 +145,7 @@ function App() {
             />
             <Route
               path="/beneficiary/notifications"
-              element={<DashboardPlaceholder title="Notifications" />}
+              element={<DashboardPlaceholder section="notifications" titleKey="nav.notifications" />}
               handle={{ pageTitle: "Notifications" }}
             />
           </Route>
@@ -180,10 +180,10 @@ function App() {
             />
             <Route
               path="/officer/profile"
-              element={<DashboardPlaceholder title="Profile" />}
+              element={<DashboardPlaceholder section="profile" titleKey="nav.profile" />}
               handle={{ pageTitle: "Profile" }}
             />
-            <Route path="/officer/notifications" element={<DashboardPlaceholder title="Notifications" />} handle={{ pageTitle: "Notifications" }} />
+            <Route path="/officer/notifications" element={<DashboardPlaceholder section="notifications" titleKey="nav.notifications" />} handle={{ pageTitle: "Notifications" }} />
           </Route>
         </Route>
 

@@ -17,6 +17,12 @@
   box-shadow: 0 12px 35px var(--color-shadow);
 }
 
+.login-form__topbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
 .login-form h1 {
   text-align: center;
   color: var(--color-primary);
@@ -46,7 +52,7 @@
   outline-offset: 2px;
 }
 
-.login-form button {
+.login-form button[type="submit"] {
   width: 100%;
   padding: 12px;
   margin-top: 20px;
@@ -59,16 +65,16 @@
   transition: background-color 0.2s ease;
 }
 
-.login-form button:hover:not(:disabled) {
+.login-form button[type="submit"]:hover:not(:disabled) {
   background: var(--color-primary-container);
 }
 
-.login-form button:focus-visible {
+.login-form button[type="submit"]:focus-visible {
   outline: 3px solid var(--color-outline);
   outline-offset: 2px;
 }
 
-.login-form button:disabled {
+.login-form button[type="submit"]:disabled {
   opacity: 0.65;
   cursor: not-allowed;
 }

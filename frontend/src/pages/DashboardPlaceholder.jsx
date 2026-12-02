@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Construction } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { getDisbursementEligibleApplications } from "../services/grantApplicationService";
+import { formatINR, translateEnum } from "../i18n/helpers";
 import "../styles/DashboardHome.css";
 
-function DashboardPlaceholder({ title }) {
-  const isDisbursement = title === "Grant Disbursement";
+function DashboardPlaceholder({ section, titleKey, title }) {
+  const { t, i18n } = useTranslation();
+  const isDisbursement =
+    section === "disbursement" || title === "Grant Disbursement";
   const [applications, setApplications] = useState([]);
   const [page, setPage] = useState(0);
   const [pageInfo, setPageInfo] = useState({ totalPages: 0 });
@@ -25,12 +29,12 @@ function DashboardPlaceholder({ title }) {
       setError(
         requestError.response?.data?.message ||
           requestError.response?.data?.error ||
-          "Unable to load applications approved for disbursement."
+          t("disbursement.loadError")
       );
     } finally {
       setLoading(false);
     }
-  }, [page]);
+  }, [page, t]);
 
   useEffect(() => {
     if (isDisbursement) loadEligibleApplications();
@@ -40,36 +44,36 @@ function DashboardPlaceholder({ title }) {
     return (
       <section className="dashboard-placeholder" aria-labelledby="disbursement-heading">
         <div>
-          <h2 id="disbursement-heading">Grant Disbursement</h2>
-          <p>Applications are listed here after final workflow approval.</p>
+          <h2 id="disbursement-heading">{t("disbursement.title")}</h2>
+          <p>{t("disbursement.subtitle")}</p>
         </div>
         <button type="button" onClick={loadEligibleApplications} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh"}
+          {loading ? t("common.refreshing") : t("common.refresh")}
         </button>
         {error && (
           <p role="alert">
             {error}{" "}
             <button type="button" onClick={loadEligibleApplications} disabled={loading}>
-              Try again
+              {t("common.tryAgain")}
             </button>
           </p>
         )}
         {loading ? (
-          <p>Loading approved applications…</p>
+          <p>{t("disbursement.loading")}</p>
         ) : applications.length === 0 ? (
-          <p>No applications are currently approved for disbursement.</p>
+          <p>{t("disbursement.empty")}</p>
         ) : (
           <>
             <div className="grant-applications__table-wrap">
               <table className="grant-applications__table">
                 <thead>
                   <tr>
-                    <th>Application</th>
-                    <th>Beneficiary</th>
-                    <th>Scheme</th>
-                    <th>Approved amount</th>
-                    <th>Eligibility</th>
-                    <th>Final remarks</th>
+                    <th>{t("disbursement.colApplication")}</th>
+                    <th>{t("disbursement.colBeneficiary")}</th>
+                    <th>{t("disbursement.colScheme")}</th>
+                    <th>{t("disbursement.colApprovedAmount")}</th>
+                    <th>{t("disbursement.colEligibility")}</th>
+                    <th>{t("disbursement.colFinalRemarks")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -82,15 +86,16 @@ function DashboardPlaceholder({ title }) {
                         <td>#{application.id}</td>
                         <td>{application.beneficiaryName}</td>
                         <td>{application.schemeName}</td>
+                        <td>{formatINR(application.requestedAmount, i18n.language)}</td>
                         <td>
-                          {new Intl.NumberFormat("en-IN", {
-                            style: "currency",
-                            currency: "INR",
-                          }).format(application.requestedAmount || 0)}
-                        </td>
-                        <td>
-                          {application.eligibilityEvaluation?.eligibilityStatus || "—"} ·{" "}
-                          {application.eligibilityEvaluation?.scoreOutOf100 ?? "—"}%
+                          {application.eligibilityEvaluation?.eligibilityStatus
+                            ? translateEnum(
+                                t,
+                                "eligibilityStatus",
+                                application.eligibilityEvaluation.eligibilityStatus
+                              )
+                            : "—"}{" "}
+                          · {application.eligibilityEvaluation?.scoreOutOf100 ?? "—"}%
                         </td>
                         <td>{approval?.remarks || "—"}</td>
                       </tr>
@@ -100,15 +105,20 @@ function DashboardPlaceholder({ title }) {
               </table>
             </div>
             {pageInfo.totalPages > 1 && (
-              <nav aria-label="Disbursement application pages">
+              <nav aria-label={t("disbursement.paginationLabel")}>
                 <button
                   type="button"
                   onClick={() => setPage((current) => Math.max(0, current - 1))}
                   disabled={page === 0 || loading}
                 >
-                  Previous
+                  {t("common.previous")}
                 </button>
-                <span>Page {page + 1} of {pageInfo.totalPages}</span>
+                <span>
+                  {t("common.pageOf", {
+                    current: page + 1,
+                    total: pageInfo.totalPages,
+                  })}
+                </span>
                 <button
                   type="button"
                   onClick={() =>
@@ -118,7 +128,7 @@ function DashboardPlaceholder({ title }) {
                   }
                   disabled={page + 1 >= pageInfo.totalPages || loading}
                 >
-                  Next
+                  {t("common.next")}
                 </button>
               </nav>
             )}
@@ -128,17 +138,16 @@ function DashboardPlaceholder({ title }) {
     );
   }
 
+  const resolvedTitle = titleKey ? t(titleKey, { defaultValue: title }) : title;
+
   return (
     <section className="dashboard-placeholder">
       <span className="dashboard-placeholder__icon" aria-hidden="true">
         <Construction size={24} />
       </span>
       <div>
-        <h2>{title}</h2>
-        <p>
-          This workspace is not available yet. It will appear here when the
-          feature is implemented.
-        </p>
+        <h2>{resolvedTitle}</h2>
+        <p>{t("placeholder.unavailable")}</p>
       </div>
     </section>
   );
