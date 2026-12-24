@@ -1,384 +1,623 @@
+
 # Grantora
+### Digital Subsidy & Grant Administration Platform
 
-Grantora is a web application for managing government grant schemes and beneficiary applications. It provides scheme configuration, eligibility assessment, application status tracking, and a staged officer review process. Administrators manage schemes, accounts, routing rules, and the queue of approved applications awaiting disbursement processing.
+<p align="center">
+  A centralized platform for simplifying government grant discovery, eligibility assessment, application management, verification and approval workflows.
+</p>
 
-> Grantora currently identifies applications eligible for the disbursement workflow. It does not integrate with a bank or execute payments.
+<p align="center">
+  <img src="https://img.shields.io/badge/Java-17-orange?style=for-the-badge&logo=openjdk" alt="Java 17"/>
+  <img src="https://img.shields.io/badge/Spring%20Boot-4.1.2-brightgreen?style=for-the-badge&logo=springboot" alt="Spring Boot"/>
+  <img src="https://img.shields.io/badge/React-18.3.1-blue?style=for-the-badge&logo=react" alt="React"/>
+  <img src="https://img.shields.io/badge/Vite-6-purple?style=for-the-badge&logo=vite" alt="Vite"/>
+  <img src="https://img.shields.io/badge/MySQL-8-blue?style=for-the-badge&logo=mysql" alt="MySQL"/>
+</p>
+
+---
+
+## Overview
+
+Grantora is a web-based Digital Subsidy and Grant Administration Platform designed to simplify the management of government grant schemes and beneficiary applications.
+
+Traditional grant administration can involve fragmented scheme information, complicated eligibility requirements, document verification, multiple approval stages and limited application visibility.
+
+Grantora brings these processes together through a centralized platform that connects beneficiaries, administrators and government officers.
+
+The platform supports scheme configuration, eligibility assessment, application submission, document management, jurisdiction-based verification, workflow tracking and an approved-application disbursement queue.
+
+**Our objective:** Make grant administration more accessible, transparent, organized and efficient.
+
+> Grantora currently supports the identification and management of approved applications for downstream disbursement processing. Actual bank transfers and payment execution are not integrated.
+
+---
 
 ## Table of Contents
 
-- [Project Objectives](#project-objectives)
+- [Project Overview](#overview)
 - [Key Features](#key-features)
-- [System Architecture](#system-architecture)
+- [Application Screens](#application-screens)
+- [User Roles](#user-roles)
 - [Application Workflow](#application-workflow)
+- [Eligibility Assessment Engine](#eligibility-assessment-engine)
+- [Verification and Approval](#verification-and-approval)
+- [Workflow Automation](#workflow-automation)
+- [Grant Disbursement](#grant-disbursement)
+- [System Architecture](#system-architecture)
 - [Technology Stack](#technology-stack)
 - [Project Structure](#project-structure)
-- [User Roles and Responsibilities](#user-roles-and-responsibilities)
-- [Eligibility Assessment Engine](#eligibility-assessment-engine)
-- [Multi-Level Verification and Approval](#multi-level-verification-and-approval)
-- [Workflow Automation and Escalation](#workflow-automation-and-escalation)
-- [Grant Disbursement](#grant-disbursement)
 - [Database Design](#database-design)
-- [API Documentation](#api-documentation)
-- [Installation and Setup](#installation-and-setup)
+- [API Overview](#api-overview)
+- [Getting Started](#getting-started)
+- [Environment Configuration](#environment-configuration)
 - [Running the Application](#running-the-application)
 - [Testing](#testing)
+- [Security](#security)
 - [Development Status](#development-status)
 - [Future Enhancements](#future-enhancements)
+- [Contributing](#contributing)
 - [License](#license)
 
-## Project Objectives
-
-- Provide one place to configure grant schemes and manage applications.
-- Assess applications against scheme-specific mandatory criteria and custom questions.
-- Route submitted applications through jurisdiction-aware officer reviews.
-- Give beneficiaries and staff a record of application status and verification decisions.
+---
 
 ## Key Features
 
-- User registration and login with JWT-based authentication.
-- Admin-managed user accounts, grant schemes, eligibility rules, and verification routing rules.
-- Beneficiary profiles, scheme discovery, and grant application creation and submission.
-- Mandatory eligibility checks plus configurable, points-based scheme questions.
-- Field, District, and conditional State review stages with decision history.
-- Officer assignment based on stage, active status, and beneficiary jurisdiction.
-- Document upload and access checks for supporting evidence.
-- Admin queue for approved applications eligible for disbursement processing.
-- Partial workflow deadline, overdue escalation, and in-app notification support.
+### 1. Scheme Management
+- Create and manage government grant schemes.
+- Configure scheme-specific eligibility criteria.
+- Define age, income and beneficiary category requirements.
+- Configure custom eligibility questions and scoring.
+- Manage scheme information and availability.
 
-## System Architecture
+### 2. Smart Eligibility Assessment
+- Evaluate mandatory eligibility conditions.
+- Support scheme-specific custom questions.
+- Calculate eligibility scores out of 100.
+- Identify incomplete applications.
+- Prevent submission when eligibility requirements are not satisfied.
 
-```mermaid
-flowchart LR
-    B[Beneficiary]
-    A[Admin]
-    F[Field Officer]
-    D[District Officer]
-    S[State Officer]
+### 3. Beneficiary Management
+- User registration and authentication.
+- Beneficiary profile management.
+- Scheme discovery.
+- Application creation and submission.
+- Supporting document uploads.
+- Application status tracking.
 
-    subgraph Client[React and Vite frontend]
-        UI[Role-based pages and dashboards]
-        API[Axios API client<br/>JWT bearer token]
-        UI --> API
-    end
+### 4. Multi-Level Verification
+- Field-level verification.
+- District-level review.
+- Conditional State-level approval.
+- Officer assignment based on jurisdiction.
+- Decision remarks and verification history.
 
-    B --> UI
-    A --> UI
-    F --> UI
-    D --> UI
-    S --> UI
+### 5. Workflow Management
+- Configurable verification deadlines.
+- Overdue application detection.
+- Escalation record creation.
+- Admin notifications.
+- Application status history.
 
-    API -->|HTTP JSON / multipart, /api| SEC[Spring Security<br/>JWT filter and role rules]
-    SEC --> CTRL[Spring MVC REST controllers]
+### 6. Disbursement Management
+- Admin access to approved applications.
+- Paginated disbursement eligibility queue.
+- Support for downstream disbursement planning workflows.
 
-    subgraph Services[Spring services]
-        AUTH[Authentication and user management]
-        BEN[Beneficiary management]
-        SCH[Scheme management]
-        APP[Application management]
-        ELIG[Eligibility assessment]
-        VERIFY[Verification and approval]
-        AUTO[Workflow deadlines and overdue scan]
-        ESC[Escalation management]
-        NOTIFY[In-app notifications]
-        DISB[Disbursement eligibility queue]
-    end
+### 7. Role-Based Dashboards
+Separate application experiences for:
+- Administrators
+- Beneficiaries
+- Field Officers
+- District Officers
+- State Officers
 
-    CTRL --> AUTH
-    CTRL --> BEN
-    CTRL --> SCH
-    CTRL --> APP
-    CTRL --> ELIG
-    CTRL --> VERIFY
-    CTRL --> AUTO
-    CTRL --> ESC
-    CTRL --> NOTIFY
-    CTRL --> DISB
+### 8. Modern Frontend
+- Responsive React interface.
+- Blue-and-white visual design.
+- Interactive cards and dashboard components.
+- Role-based navigation.
+- Application status indicators.
+- Form validation and user feedback.
 
-    AUTH --> REPO[Spring Data JPA repositories]
-    BEN --> REPO
-    SCH --> REPO
-    APP --> REPO
-    ELIG --> REPO
-    VERIFY --> REPO
-    AUTO --> REPO
-    ESC --> REPO
-    NOTIFY --> REPO
-    DISB --> REPO
-    REPO --> DB[(MySQL)]
-```
+---
 
-The frontend is a Vite React single-page application. It sends authenticated requests to the Spring Boot API at `/api`. Spring Security validates JWTs and applies role rules before controller and service logic accesses persisted data through Spring Data JPA. The application is configured for MySQL.
+## Application Screens
+
+The application provides a public landing page and authenticated dashboards.
+
+### Public Landing Page
+
+The landing page introduces Grantora and guides visitors toward discovering schemes and accessing platform services.
+
+Key sections:
+- Hero section
+- Platform features
+- How Grantora Works
+- About Grantora
+- Why Choose Grantora
+- Frequently Asked Questions
+- Call to Action
+- Footer
+
+### Admin Dashboard
+Centralized administration of users, schemes, applications, workflow configuration and approved application queues.
+
+### Beneficiary Dashboard
+A single place to manage profiles, explore schemes, check eligibility, submit applications and track progress.
+
+### Officer Dashboard
+Dedicated verification interfaces for Field, District and State officers.
+
+> Add actual application screenshots to `docs/screenshots/` and embed them here when available. Do not use mockups as evidence of implemented functionality.
+
+---
+
+## User Roles
+
+Grantora uses three application roles:
+
+| Role | Responsibilities |
+|---|---|
+| ADMIN | Manage users, schemes, routing rules, assignments and approved application queues. |
+| BENEFICIARY | Manage profiles, discover schemes, assess eligibility, submit applications and track progress. |
+| OFFICER | Review and verify assigned applications according to officer level. |
+
+The `OFFICER` role has three officer levels:
+
+| Officer Level | Responsibilities |
+|---|---|
+| FIELD | Verify beneficiary identity, address, documents and application details. |
+| DISTRICT | Review Field verification and make District-stage decisions. |
+| STATE | Complete final review when State approval is required. |
+
+Officer level and application role are separate concepts in the current implementation.
+
+---
 
 ## Application Workflow
 
+Grantora follows a structured application lifecycle.
+
 ```mermaid
 flowchart TD
-    R[Beneficiary registration] --> P[Complete beneficiary profile]
-    P --> C[Discover scheme and create application]
-    C --> E{Eligibility evaluation}
-    E -->|Mandatory check fails or score below threshold| I[INELIGIBLE<br/>Cannot submit]
-    E -->|Required data or configuration missing| M[NEEDS_MORE_INFORMATION<br/>Complete information]
-    M --> C
-    E -->|Eligible| SUB[Submit application<br/>SUBMITTED]
-    SUB --> FIELD[Field Officer verification]
-    FIELD -->|Reject with remarks| REJ[REJECTED]
-    FIELD -->|Return with remarks| CORR[NEEDS_CORRECTION]
-    CORR -->|Beneficiary corrects and resubmits| FIELD
-    FIELD -->|Verified checklist and evidence| DIST[District review]
-    DIST -->|Reject with remarks| REJ
-    DIST -->|Return with remarks| CORR2[NEEDS_CORRECTION]
-    CORR2 -->|Beneficiary corrects and resubmits| DIST
-    DIST -->|Approve; routing rule requires State| STATE[State Officer or Admin review]
-    DIST -->|Approve; no State review required| APPROVED[APPROVED]
-    STATE -->|Reject with remarks| REJ
-    STATE -->|Approve| APPROVED
-    APPROVED --> QUEUE[Admin disbursement-eligible queue]
-    QUEUE --> NO_PAY[Payment processing is not integrated]
-    FIELD -.->|Overdue scan creates escalation; does not advance stage| ESC[Escalation record and Admin notification]
-    DIST -.->|Overdue scan creates escalation; does not advance stage| ESC
-    STATE -.->|Overdue scan creates escalation; does not advance stage| ESC
+    A[Beneficiary Registration] --> B[Complete Profile]
+    B --> C[Discover Grant Scheme]
+    C --> D[Check Eligibility]
+    D --> E{Eligibility Result}
+
+    E -->|Incomplete| F[Provide Missing Information]
+    F --> D
+
+    E -->|Ineligible| G[Cannot Submit]
+    E -->|Eligible| H[Submit Application]
+
+    H --> I[Field Verification]
+    I --> J{Field Decision}
+
+    J -->|Correction| K[Beneficiary Corrects Application]
+    K --> I
+    J -->|Reject| L[Rejected]
+    J -->|Verify| M[District Review]
+
+    M --> N{District Decision}
+    N -->|Correction| O[Correction and Resubmission]
+    O --> M
+    N -->|Reject| L
+    N -->|Approve, State Required| P[State Review]
+    N -->|Approve, No State Required| Q[Approved]
+
+    P --> R{State Decision}
+    R -->|Reject| L
+    R -->|Approve| Q
+
+    Q --> S[Admin Disbursement Queue]
+    S --> T[Downstream Payment Processing]
 ```
 
-The normal progression is Field, then District, then State only when the configured routing rule requires it. Eligibility is checked before submission; it is not a grant award. An escalation does not approve, reject, or advance an application.
+The workflow requires Field and District review. State review is conditional on the configured routing rule.
+
+An eligibility result does not guarantee grant approval or payment.
+
+---
+
+## Eligibility Assessment Engine
+
+Grantora evaluates applications using mandatory conditions and scheme-specific questions.
+
+### Mandatory Conditions
+
+1. Beneficiary age must satisfy the scheme's minimum and maximum age.
+2. Annual income must not exceed the scheme's maximum income.
+3. Beneficiary category must match the scheme's eligible categories.
+
+### Custom Questions
+
+Each scheme supports exactly five configured custom eligibility questions.
+
+Answer options contain:
+- Option text
+- Configured points
+- Eligibility condition flag
+
+### Scoring Formula
+
+```text
+Eligibility Score =
+(Points Earned / Maximum Available Points) × 100
+```
+
+The result is rounded to two decimal places.
+
+### Eligibility Outcomes
+
+| Outcome | Description |
+|---|---|
+| ELIGIBLE | Mandatory conditions and configured score threshold are satisfied. |
+| INELIGIBLE | Mandatory criteria fail or the score is below the required threshold. |
+| NEEDS_MORE_INFORMATION | Required profile information, answers or scheme configuration is incomplete. |
+
+Only eligible applications can be submitted.
+
+Supporting document verification is performed during the Field Officer review stage and is not part of the automatic eligibility score.
+
+---
+
+## Verification and Approval
+
+### Field Verification
+
+The Field Officer reviews:
+- Beneficiary identity
+- Address information
+- Supporting documents
+- Application details
+
+A verified decision requires all four checklist confirmations and at least one uploaded supporting document.
+
+### District Verification
+
+The District Officer reviews the Field-stage result and may:
+- Approve
+- Reject with remarks
+- Return for correction
+
+### State Verification
+
+When required by the routing configuration, the application moves to the State stage for final review.
+
+### Application History
+
+The system maintains:
+- Verification history
+- Assignment history
+- Application status history
+- Decision remarks
+
+Correction requests and rejections require remarks. Corrected applications return to the same workflow stage.
+
+---
+
+## Workflow Automation
+
+Grantora includes partial workflow deadline and escalation automation.
+
+Implemented capabilities:
+- Configurable Field, District and State deadlines.
+- Task assignment and due-date tracking.
+- Scheduled overdue application scanning.
+- Escalation record creation.
+- Deduplicated Admin in-app notifications.
+- Escalation resolution support.
+
+The default scheduler scan delay is 60 seconds and can be configured through:
+
+```properties
+grantora.workflow.scan-ms=60000
+```
+
+### Current Limitations
+
+- Escalations do not automatically advance workflow stages.
+- Overdue tasks are not automatically reassigned.
+- Applications without assigned officers are not included in overdue detection.
+- Automatic notification event coverage is currently partial.
+- The stored scan interval does not dynamically change the scheduler cadence.
+
+---
+
+## Grant Disbursement
+
+Grantora provides an Admin endpoint:
+
+```http
+GET /api/applications/disbursement/eligible
+```
+
+It returns a paginated list of approved applications.
+
+The endpoint supports downstream disbursement processing.
+
+**Current scope:**
+- Approved application identification.
+- Paginated eligibility queue.
+- Admin access.
+
+**Not currently implemented:**
+- Bank integration.
+- Actual fund transfers.
+- Payment execution.
+- Bank transaction references.
+- Beneficiary payment status tracking.
+
+---
+
+## System Architecture
+
+Grantora follows a layered client-server architecture.
+
+```mermaid
+flowchart TB
+    subgraph Frontend
+        A[React Application]
+        B[Role-Based Dashboards]
+        C[Axios API Client]
+        A --> B
+        B --> C
+    end
+
+    subgraph Backend
+        D[Spring Boot REST API]
+        E[Spring Security and JWT]
+        F[Controllers]
+        G[Service Layer]
+        H[Spring Data JPA]
+        D --> E
+        E --> F
+        F --> G
+        G --> H
+    end
+
+    subgraph Database
+        I[(MySQL Database)]
+    end
+
+    C -->|HTTP / JSON| D
+    H --> I
+```
+
+### Architecture Layers
+
+| Layer | Responsibility |
+|---|---|
+| Presentation | React pages, dashboards and reusable components. |
+| API | REST endpoints and request handling. |
+| Security | JWT authentication and role-based authorization. |
+| Service | Eligibility, application and workflow business logic. |
+| Persistence | Spring Data JPA and Hibernate. |
+| Database | MySQL relational storage. |
+
+---
 
 ## Technology Stack
 
-| Area | Technology and configured version |
+| Category | Technology |
 |---|---|
-| Backend language | Java 17 |
-| Backend framework | Spring Boot 4.1.2 (Maven parent in `backend/pom.xml`) |
-| API and security | Spring MVC, Spring Security, JWT (`jjwt` 0.12.6) |
-| Persistence | Spring Data JPA, Hibernate, MySQL Connector/J (version managed by Spring Boot) |
-| Database | MySQL; configured connection targets MySQL 8-compatible syntax |
-| Frontend | React 18.3.1, JavaScript, React DOM 18.3.1 |
-| Frontend tooling | Vite 6 (package range `^6.0.5`), React Router 6.28.1, Axios (`^1.21.0`), lucide-react 0.468.0 |
+| Programming Language | Java 17 |
+| Backend Framework | Spring Boot 4.1.2 |
+| API Development | Spring MVC |
+| Authentication | Spring Security, JWT |
+| JWT Library | JJWT 0.12.6 |
+| ORM | Hibernate |
+| Data Access | Spring Data JPA |
+| Database | MySQL |
+| Frontend Library | React 18.3.1 |
+| Build Tool | Vite 6 |
+| Routing | React Router 6.28.1 |
+| HTTP Client | Axios |
+| Icons | Lucide React |
 | Styling | CSS |
+| Backend Build | Maven |
+| Version Control | Git and GitHub |
 
-Node.js and npm versions are not pinned in `package.json`; use a current Node.js LTS release with npm.
+---
 
 ## Project Structure
 
 ```text
 Grantora/
+│
 ├── backend/
 │   ├── pom.xml
 │   └── src/
-│       ├── main/java/com/grantora/
-│       │   ├── controller/    # REST endpoints
-│       │   ├── dto/           # API request and response types
-│       │   ├── entity/        # JPA entities and enums
-│       │   ├── repository/    # Spring Data repositories
-│       │   ├── security/      # Security chain and JWT filter
-│       │   └── service/       # Business and workflow logic
-│       ├── main/resources/
-│       │   └── application.properties
-│       └── test/java/com/grantora/
+│       ├── main/
+│       │   ├── java/com/grantora/
+│       │   │   ├── controller/
+│       │   │   ├── dto/
+│       │   │   ├── entity/
+│       │   │   ├── repository/
+│       │   │   ├── security/
+│       │   │   └── service/
+│       │   │
+│       │   └── resources/
+│       │       └── application.properties
+│       │
+│       └── test/
+│           └── java/com/grantora/
+│
 ├── frontend/
 │   ├── package.json
+│   ├── public/
 │   └── src/
-│       ├── components/        # Shared navigation and layout
-│       ├── pages/             # Public, Admin, Beneficiary, Officer views
-│       ├── services/          # API service modules
-│       └── styles/            # Page and layout styles
-└── README.md
+│       ├── components/
+│       ├── pages/
+│       ├── services/
+│       └── styles/
+│
+├── README.md
+└── .gitignore
 ```
 
-## User Roles and Responsibilities
-
-The application roles are `ADMIN`, `BENEFICIARY`, and `OFFICER`. Officer level is stored separately as `FIELD`, `DISTRICT`, or `STATE`.
-
-| Role / level | Responsibilities supported by the application |
-|---|---|
-| Beneficiary | Manage their profile, browse schemes, create and submit eligible applications, upload documents, and view application progress. |
-| Admin | Manage users, beneficiaries, schemes, routing rules, verification assignments, State-stage final decisions, and the disbursement-eligible queue. Admin access is also available to the workflow configuration and escalation APIs. |
-| Field Officer | Review assigned applications at the Field stage, complete the required verification checklist, and return or reject with remarks. |
-| District Officer | Review applications after Field verification and approve, return for correction, or reject. Approval may route to State review. |
-| State Officer | Review applications assigned to the State stage and record the final approval or rejection. |
-
-## Eligibility Assessment Engine
-
-`EligibilityScoringService` evaluates three mandatory conditions: the beneficiary's age against the scheme's minimum and maximum age, annual income against the scheme maximum, and beneficiary category against the scheme's eligible categories. A missing profile value or missing scheme configuration produces an incomplete result; a failed mandatory condition produces `INELIGIBLE`.
-
-Each scheme is configured with exactly five custom eligibility questions. Answer options carry points and a `meetsEligibilityCondition` flag. The implemented score is:
-
-```text
-score out of 100 = points earned / maximum available points × 100
-```
-
-The division is rounded to two decimal places using half-up rounding. The maximum is built from required questions plus optional questions that the applicant answered. Required unanswered questions, an incomplete five-question configuration, or missing threshold make the result `NEEDS_MORE_INFORMATION`. After required data and mandatory criteria are satisfied, a score greater than or equal to the scheme threshold yields `ELIGIBLE`; a lower score yields `INELIGIBLE`. The option condition flag is included in the evaluation details, but the current scorer adds the selected option's configured points even when that flag is false.
-
-An eligible result only permits submission. It does not guarantee officer approval or payment. Eligibility is evaluated and saved with the application, and submission is rejected unless the evaluation is `ELIGIBLE`.
-
-## Multi-Level Verification and Approval
-
-- **Field:** reviews identity, address, documents, and application details. A `VERIFIED` decision requires all four checklist confirmations and at least one uploaded supporting document.
-- **District:** reviews the Field-stage result and may approve, reject, or request correction. The routing rule determines whether District approval advances to State review or becomes final approval.
-- **State:** when required, records the final approval or rejection. Admin final decisions are restricted to the State stage.
-- **Assignment:** automatic selection filters for active `OFFICER` accounts at the needed level and matching beneficiary state; Field and District assignments also match district. Admin reassignment is checked against the same stage and jurisdiction constraints. If no eligible automatic assignee exists, the application remains without an assignee; it is not routed to an unrelated officer.
-- **Routing:** Admin-managed rules match the stored eligibility score and requested amount ranges, and carry priority and whether State approval is required. Rules are checked when the application is submitted. A matching rule is not a substitute for mandatory Field or District review.
-- **History:** decisions and assignment actions are written to application verification history; overall status changes also have application status history. Rejection and correction require remarks. A correction is resubmitted to the same workflow stage.
-
-Existing applications predating the staged workflow may not have a stage or assignee. The code does not automatically migrate or advance those records.
-
-## Workflow Automation and Escalation
-
-Workflow automation is **partially implemented**. The code includes a persisted deadline configuration for Field, District, and State tasks; task assignment, due, and completion timestamps on applications; and a scheduled overdue scan (default fixed delay: 60 seconds, configurable through `grantora.workflow.scan-ms`). The Admin deadline endpoint validates stage deadlines from 1 to 365 days and the stored scan interval from 1 to 1440 minutes.
-
-When a task with an assigned officer and an expired due date is scanned, the service creates an escalation record unless an unresolved record already exists for that application and stage. It marks the application escalated and creates deduplicated in-app notifications for Admin users. Escalation records can be listed and resolved through the workflow API. The current resolve operation records a fixed remark (“Reviewed by Admin”); it does not accept a caller-supplied resolution remark.
-
-Current limitations:
-
-- The overdue scheduler does not itself reassign a task or change its workflow stage.
-- Applications with no assigned officer are not included in overdue detection, and there is no implemented Admin notification for the no-assignee case.
-- In-app notifications are persistent and can be marked read, but automatic notifications are currently created for overdue events only; the full list of assignment, decision, correction, deadline, and disbursement notification events is not wired.
-- Officer escalation visibility is limited to records assigned to that officer, not all records in their jurisdiction.
-- The frontend has an Admin deadline settings form and a dashboard notification preview. A full escalation-management screen and comprehensive role-specific automation dashboards are not implemented.
-- The scan cadence is controlled by the Spring property. The persisted `scanMinutes` setting is validated and stored, but does not dynamically configure the scheduler.
-
-These features support monitoring; they do not automatically approve, reject, or skip a review stage.
-
-## Grant Disbursement
-
-The implemented endpoint `/api/applications/disbursement/eligible` provides Admins with a paginated list of applications whose status is `APPROVED`. This is an eligibility queue for downstream disbursement work. The repository contains no payment execution integration or disbursement record model for bank references, payment statuses, or beneficiary payment tracking. No real bank payment should be inferred from an `APPROVED` status.
+---
 
 ## Database Design
 
-JPA entities are mapped to MySQL tables; schema updates are configured with `spring.jpa.hibernate.ddl-auto=update`. Key entities and relationships include:
+Grantora uses MySQL with JPA entities and Hibernate ORM.
 
-| Entity / table | Purpose and relationships |
+### Core Entities
+
+| Entity | Purpose |
 |---|---|
-| `User` / `users` | Login identity, role, active flag, and optional officer level and jurisdiction. |
-| `Beneficiary` / `beneficiaries` | Profile associated with a user. |
-| `Scheme` / `schemes` | Grant scheme rules, amount limits, eligible categories, threshold, and eligibility questions. |
-| `SchemeEligibilityQuestion` / `scheme_eligibility_questions` | Scheme-owned custom question and answer option configuration. |
-| `GrantApplication` / `grant_applications` | Belongs to a beneficiary and scheme; stores answers, evaluation, status, workflow stage, assignee, and task timestamps. A beneficiary/scheme pair is unique. |
-| `ApplicationDocument` / `application_documents` | Uploaded document linked to an application and uploading user. |
-| `ApplicationVerification` / `application_verification_history` | Stage action, actor, assignee, remarks, checklist, and status/stage transitions. |
-| `GrantApplicationStatusHistory` / `grant_application_status_history` | Application status changes and their actor/reason. |
-| `VerificationRoutingRule` / `verification_routing_rules` | Score and amount bands, priority, and State-review setting. |
-| `WorkflowDeadlineConfig` / `workflow_deadline_config` | Persisted stage deadlines and scan interval setting. |
-| `WorkflowEscalation` / `workflow_escalations` | Application stage, assignee, reason, creation, and resolution data. |
-| `InAppNotification` / `in_app_notifications` | Per-user messages with read timestamp and unique event key per user. |
+| User | User authentication, roles and account information. |
+| Beneficiary | Beneficiary profile information. |
+| Scheme | Grant scheme configuration and eligibility rules. |
+| SchemeEligibilityQuestion | Scheme-specific questions and answer options. |
+| GrantApplication | Application details, answers, evaluation and workflow status. |
+| ApplicationDocument | Supporting documents uploaded for applications. |
+| ApplicationVerification | Verification actions and decision history. |
+| GrantApplicationStatusHistory | Application status changes. |
+| VerificationRoutingRule | Application routing configuration. |
+| WorkflowDeadlineConfig | Stage deadline settings. |
+| WorkflowEscalation | Overdue escalation records. |
+| InAppNotification | User-specific notification records. |
 
-Eligibility answers and evaluation details are persisted as serialized text fields on applications. No hand-authored database migration files are present. Back up the database and review Hibernate schema changes before deploying to an existing database.
+Hibernate schema configuration:
 
-## API Documentation
+```properties
+spring.jpa.hibernate.ddl-auto=update
+```
 
-All backend routes use the `/api` base path. JWT authentication is required except for registration, login, and the health endpoint. The security configuration and controller methods enforce roles and ownership checks; this list is a route overview, not a replacement for those checks.
+Back up an existing database before applying schema changes.
+
+---
+
+## API Overview
+
+All backend endpoints use the `/api` base path.
 
 ### Authentication
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/auth/register` | Register a user. |
-| `POST` | `/api/auth/login` | Authenticate and obtain a JWT response. |
+| POST | `/api/auth/register` | Register a user. |
+| POST | `/api/auth/login` | Authenticate and obtain JWT. |
 
-### Beneficiaries and schemes
+### Beneficiaries
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/beneficiaries` | Admin: list beneficiaries. |
-| `GET` | `/api/beneficiaries/me` | View current beneficiary profile. |
-| `POST` | `/api/beneficiaries` | Create current beneficiary profile. |
-| `PUT` | `/api/beneficiaries/me` | Update current beneficiary profile. |
-| `GET` | `/api/beneficiaries/{id}` | Admin: view a beneficiary. |
-| `DELETE` | `/api/beneficiaries/{id}` | Admin: delete a beneficiary. |
-| `GET` | `/api/schemes`, `/api/schemes/{id}` | List or view schemes (authenticated). |
-| `POST` | `/api/schemes` | Create a scheme (Admin). |
-| `PUT` | `/api/schemes/{id}` | Update a scheme (Admin). |
-| `DELETE` | `/api/schemes/{id}` | Delete a scheme (Admin). |
+| GET | `/api/beneficiaries` | List beneficiaries (Admin). |
+| GET | `/api/beneficiaries/me` | View current profile. |
+| POST | `/api/beneficiaries` | Create beneficiary profile. |
+| PUT | `/api/beneficiaries/me` | Update current profile. |
 
-### Applications and verification
+### Schemes
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/applications` | Admin/officer application list. |
-| `GET` | `/api/applications/admin` | Admin paginated application list, optionally filtered by status. |
-| `GET` | `/api/applications/me` | Beneficiary's applications. |
-| `POST` | `/api/applications` | Create an application draft. |
-| `GET` | `/api/applications/{id}` | View an application when authorized. |
-| `PUT` | `/api/applications/{id}` | Update an owned draft or correction response. |
-| `POST` | `/api/applications/{id}/submit` | Submit an eligible draft or corrected application. |
-| `POST` | `/api/applications/{id}/withdraw` | Withdraw an application when allowed. |
-| `DELETE` | `/api/applications/{id}` | Delete a draft. |
-| `PATCH` | `/api/applications/{id}/status` | Admin status endpoint; workflow rules restrict invalid changes. |
-| `GET` | `/api/applications/verification/assigned` | Assigned verification queue. |
-| `GET` | `/api/applications/verification/history` | Verification history visible to the caller. |
-| `POST` | `/api/applications/{id}/decision` | Record an authorized verification decision. |
-| `POST` | `/api/applications/{id}/assignment` | Admin: assign/reassign to an eligible officer. |
-| `POST` | `/api/applications/{id}/escalate` | Escalate/reassign within the current stage when permitted. |
-| `POST` | `/api/applications/{id}/documents` | Upload an application document (multipart). |
-| `GET` | `/api/applications/{id}/documents/{documentId}` | Download a document when authorized. |
-| `GET` | `/api/applications/disbursement/eligible` | Admin: paginated approved application queue. |
+| GET | `/api/schemes` | List schemes. |
+| GET | `/api/schemes/{id}` | View scheme. |
+| POST | `/api/schemes` | Create scheme (Admin). |
+| PUT | `/api/schemes/{id}` | Update scheme (Admin). |
+| DELETE | `/api/schemes/{id}` | Delete scheme (Admin). |
 
-### Users, routing, and workflow automation
+### Applications
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Description |
 |---|---|---|
-| `GET`, `POST` | `/api/users` | Admin: list/create users. |
-| `GET`, `PUT`, `DELETE` | `/api/users/{id}` | Admin: read/update/delete a user. |
-| `GET`, `POST` | `/api/verification/routing-rules` | Admin: list/create routing rules. |
-| `PUT`, `DELETE` | `/api/verification/routing-rules/{id}` | Admin: update/delete a routing rule. |
-| `GET` | `/api/workflow/deadlines` | Read deadline configuration (Admin/officer). |
-| `PUT` | `/api/workflow/deadlines` | Admin: update deadline configuration. |
-| `GET` | `/api/workflow/escalations` | Admin or officer: list permitted escalation records. |
-| `POST` | `/api/workflow/escalations/{id}/resolve` | Admin: resolve an open escalation. |
-| `GET` | `/api/workflow/notifications` | Retrieve caller's notifications and unread count. |
-| `POST` | `/api/workflow/notifications/{id}/read` | Mark caller-owned notification as read. |
-| `GET` | `/` | Health response. |
+| GET | `/api/applications` | List applications. |
+| GET | `/api/applications/admin` | Admin application list. |
+| GET | `/api/applications/me` | Beneficiary applications. |
+| POST | `/api/applications` | Create application draft. |
+| GET | `/api/applications/{id}` | View application. |
+| PUT | `/api/applications/{id}` | Update application. |
+| POST | `/api/applications/{id}/submit` | Submit application. |
+| POST | `/api/applications/{id}/withdraw` | Withdraw application. |
+| POST | `/api/applications/{id}/decision` | Record verification decision. |
+| POST | `/api/applications/{id}/assignment` | Assign application (Admin). |
+| POST | `/api/applications/{id}/documents` | Upload supporting document. |
+| GET | `/api/applications/disbursement/eligible` | Approved application queue (Admin). |
 
-## Installation and Setup
+### Workflow and Notifications
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/verification/routing-rules` | List routing rules. |
+| POST | `/api/verification/routing-rules` | Create routing rule. |
+| GET | `/api/workflow/deadlines` | Read deadline configuration. |
+| PUT | `/api/workflow/deadlines` | Update deadlines (Admin). |
+| GET | `/api/workflow/escalations` | List permitted escalation records. |
+| POST | `/api/workflow/escalations/{id}/resolve` | Resolve escalation (Admin). |
+| GET | `/api/workflow/notifications` | Retrieve notifications. |
+| POST | `/api/workflow/notifications/{id}/read` | Mark notification as read. |
+
+For complete authorization rules, request and response formats, refer to the backend controller implementations.
+
+---
+
+## Getting Started
 
 ### Prerequisites
 
-- Git
-- Java 17
-- MySQL 8.0
-- Node.js LTS and npm
+Install the following:
 
-### Clone the repository
+- Git
+- Java Development Kit 17
+- MySQL 8.0
+- Node.js LTS
+- npm
+
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/ApoorvaPoojary8/Grantora.git
 cd Grantora
 ```
 
-### Prepare MySQL
+### 2. Configure MySQL
 
-Create the local database before starting the backend:
+Start your MySQL server and create the database:
 
 ```sql
 CREATE DATABASE grantora_db;
 ```
 
-The checked-in Spring configuration points to `127.0.0.1:3306/grantora_db`. It contains local datasource and JWT settings; never publish real credentials or signing secrets. For local development, override the configured values using environment variables supported by Spring Boot, or edit an uncommitted local configuration. Example for PowerShell:
+### 3. Configure Backend Environment
 
-```powershell
-$env:SPRING_DATASOURCE_URL = "jdbc:mysql://127.0.0.1:3306/grantora_db"
-$env:SPRING_DATASOURCE_USERNAME = "your_mysql_user"
-$env:SPRING_DATASOURCE_PASSWORD = "your_local_password"
-$env:JWT_SECRET = "replace_with_a_secure_base64_encoded_secret"
-```
+Set your local database credentials and JWT secret.
 
-Use a Base64-encoded signing key with at least 256 bits of key material, as required by the configured JJWT HMAC key handling. Do not commit secrets. Hibernate `update` may modify the schema at application startup, so review and back up an existing database first.
+Do not commit credentials or signing secrets to GitHub.
 
-## Running the Application
+See [Environment Configuration](#environment-configuration).
 
-Run the backend from the repository root:
+### 4. Start the Backend
 
 ```bash
 cd backend
 ./mvnw spring-boot:run
 ```
 
-On Windows Command Prompt or PowerShell, use:
+On Windows:
 
 ```powershell
 cd backend
 .\mvnw.cmd spring-boot:run
 ```
 
-The API listens on `http://localhost:8080` by default. In a second terminal, run the frontend:
+If the Maven wrapper is not present, install Maven and use:
+
+```bash
+mvn spring-boot:run
+```
+
+Backend:
+
+```text
+http://localhost:8080
+```
+
+### 5. Start the Frontend
+
+Open a second terminal:
 
 ```bash
 cd frontend
@@ -386,42 +625,175 @@ npm install
 npm run dev
 ```
 
-Vite serves the frontend at `http://localhost:5173`. The frontend API client is configured to call `http://localhost:8080/api`; the backend CORS configuration allows the Vite development origin.
+Frontend:
+
+```text
+http://localhost:5173
+```
+
+---
+
+## Environment Configuration
+
+The backend uses Spring Boot configuration and environment variables.
+
+Example for Windows PowerShell:
+
+```powershell
+$env:SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:3306/grantora_db"
+$env:SPRING_DATASOURCE_USERNAME="your_mysql_user"
+$env:SPRING_DATASOURCE_PASSWORD="your_local_password"
+$env:JWT_SECRET="your_base64_encoded_secret"
+```
+
+Generate a secure Base64 secret using OpenSSL:
+
+```bash
+openssl rand -base64 64
+```
+
+Use the generated value for `JWT_SECRET`.
+
+Keep the secret consistent across backend restarts. Do not publish it or commit it to the repository.
+
+---
 
 ## Testing
 
-Run the existing backend automated tests from `backend/`:
+### Backend Tests
+
+From the backend directory:
 
 ```bash
 ./mvnw test
 ```
 
-On Windows, use `.\mvnw.cmd test`. Existing tests cover eligibility scoring, beneficiary service behavior, application submission eligibility, verification workflow behavior, and application controller behavior under `backend/src/test/java`.
+Windows:
 
-The frontend `package.json` defines `npm run build` as its production build check. There is no frontend test script configured. The README update does not claim new or independently rerun test results.
+```powershell
+.\mvnw.cmd test
+```
+
+Existing tests cover:
+- Eligibility scoring.
+- Beneficiary service behavior.
+- Application submission eligibility.
+- Verification workflow.
+- Application controller behavior.
+
+### Frontend Build
+
+From the frontend directory:
+
+```bash
+npm run build
+```
+
+The project currently uses the production build as its frontend build check. A frontend automated test script is not configured.
+
+---
+
+## Security
+
+Grantora uses:
+
+- JWT-based authentication.
+- Spring Security.
+- Role-based endpoint access.
+- Application ownership and authorization checks.
+- Officer-level and jurisdiction-aware assignment.
+- Protected document access.
+
+Never commit:
+- Database passwords.
+- JWT signing keys.
+- Private credentials.
+- Production environment files.
+- Sensitive beneficiary documents.
+
+For production deployment, configure HTTPS, secure secret management, database backups and production-grade monitoring.
+
+---
 
 ## Development Status
 
-| Area | Status in source |
+| Module | Current Status |
 |---|---|
-| Registration/login and role-aware access | Implemented with JWT authentication and route rules. |
-| Scheme and beneficiary management | Implemented through REST services and frontend pages. |
-| Eligibility assessment | Implemented with mandatory checks, scheme questions, threshold scoring, and incomplete outcomes. |
-| Multi-stage verification | Implemented with Field and District required, State conditional on routing rules, and persisted histories. |
-| Documents | Upload/download routes and application-level authorization are implemented. |
-| Workflow deadlines and overdue escalation | Partially implemented; see [Workflow Automation and Escalation](#workflow-automation-and-escalation). |
-| Notifications | Persisted per-user notification APIs are implemented; automatic event coverage is partial. |
-| Disbursement | Approved application queue exists; payment processing does not. |
+| User Authentication | Implemented |
+| Role-Based Authorization | Implemented |
+| Beneficiary Management | Implemented |
+| Scheme Management | Implemented |
+| Eligibility Assessment | Implemented |
+| Application Submission | Implemented |
+| Document Upload and Access | Implemented |
+| Field Verification | Implemented |
+| District Verification | Implemented |
+| Conditional State Verification | Implemented |
+| Workflow Deadline Configuration | Implemented |
+| Overdue Escalations | Partially Implemented |
+| In-App Notifications | Partially Implemented |
+| Approved Application Queue | Implemented |
+| Actual Bank Payment Integration | Not Implemented |
+
+---
 
 ## Future Enhancements
 
-- Complete notification generation for assignments, decisions, correction requests, and deadlines.
-- Add a full escalation-management view and jurisdiction-wide officer visibility rules.
-- Notify administrators when tasks have no eligible assignee and provide a dedicated recovery queue.
-- Apply the persisted scan interval setting to scheduler cadence.
-- Add disbursement records and integrate a payment provider only after defining the required controls and audit model.
-- Add API-level and frontend automated tests for workflow and access behavior.
+Potential improvements include:
+
+- Complete automated notification coverage.
+- Advanced workflow and escalation management.
+- Dedicated unassigned-application recovery queue.
+- Full disbursement record management.
+- Secure payment provider integration.
+- Beneficiary payment tracking.
+- Advanced administrative analytics and reporting.
+- Multilingual user experience.
+- Accessibility improvements.
+- Expanded automated testing.
+- Production deployment and monitoring.
+
+These are roadmap items and should not be interpreted as completed functionality.
+
+---
+
+## Contributing
+
+Contributions, suggestions and improvements are welcome.
+
+1. Fork the repository.
+2. Create a feature branch.
+
+```bash
+git checkout -b feature/your-feature-name
+```
+
+3. Implement and test your changes.
+4. Commit your work.
+
+```bash
+git commit -m "feat: describe your changes"
+```
+
+5. Push your branch.
+
+```bash
+git push origin feature/your-feature-name
+```
+
+6. Open a Pull Request with a clear description of the changes.
+
+---
 
 ## License
 
-The existing project description identifies Grantora as an educational and academic project. No separate `LICENSE` file or standard reuse license is present in the repository; usage and redistribution terms should be clarified by the project owner.
+Grantora is an educational and academic project.
+
+No separate standard open-source license is currently included in the repository. Contact the project owner for usage and redistribution permissions.
+
+---
+
+<p align="center">
+  <strong>Grantora</strong><br/>
+  Making Grant Administration More Accessible and Transparent.
+</p>
