@@ -7,6 +7,7 @@ import {
   Outlet,
   useLocation,
 } from "react-router-dom";
+import GrantoraLogo from "./ui/GrantoraLogo";
 import LanguageSwitcher from "./LanguageSwitcher";
 import LogoutButton from "./LogoutButton";
 import {
@@ -27,7 +28,7 @@ function DashboardLayout({ role }) {
   useEffect(() => {
     api
       .get("/workflow/notifications")
-      .then(({ data }) => setNotificationData(data))
+      .then(({ data }) => setNotificationData(data || { unreadCount: 0, items: [] }))
       .catch(() => {});
   }, []);
 
@@ -78,8 +79,11 @@ function DashboardLayout({ role }) {
             onClick={closeMobileSidebar}
             aria-label={t("nav.dashboardAria")}
           >
-            <span className="dashboard-sidebar__brand-mark">G</span>
-            <span className="dashboard-sidebar__brand-name">{t("common.brandName")}</span>
+            <GrantoraLogo
+              size={34}
+              theme="dark"
+              showWordmark={!sidebarCollapsed || mobileSidebarOpen}
+            />
           </Link>
           <button
             className="dashboard-sidebar__mobile-close"
@@ -87,7 +91,7 @@ function DashboardLayout({ role }) {
             aria-label={t("nav.closeMenu")}
             onClick={closeMobileSidebar}
           >
-            <X size={20} />
+            <X size={19} />
           </button>
         </div>
 
@@ -106,7 +110,7 @@ function DashboardLayout({ role }) {
                 }
                 onClick={closeMobileSidebar}
               >
-                <Icon size={19} strokeWidth={1.8} aria-hidden="true" />
+                <Icon size={18} strokeWidth={1.85} aria-hidden="true" />
                 <span className="dashboard-sidebar__link-label">{itemLabel}</span>
               </NavLink>
             );
@@ -142,7 +146,7 @@ function DashboardLayout({ role }) {
                 setNotificationsOpen(false);
               }}
             >
-              <Menu size={21} />
+              <Menu size={20} />
             </button>
             <button
               className="dashboard-topbar__collapse"
@@ -153,11 +157,11 @@ function DashboardLayout({ role }) {
               onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
             >
               <ChevronLeft
-                size={18}
+                size={17}
                 className={sidebarCollapsed ? "is-reversed" : ""}
               />
             </button>
-            <div>
+            <div className="dashboard-topbar__title-block">
               <span className="dashboard-topbar__eyebrow">
                 {translatedRole}
               </span>
@@ -176,7 +180,7 @@ function DashboardLayout({ role }) {
                 aria-expanded={notificationsOpen}
                 onClick={() => setNotificationsOpen((open) => !open)}
               >
-                <Bell size={19} />
+                <Bell size={18} />
                 {notificationData.unreadCount > 0 && (
                   <span className="notification-count">{notificationData.unreadCount}</span>
                 )}
@@ -186,40 +190,44 @@ function DashboardLayout({ role }) {
                   className="dashboard-notifications__panel"
                   role="status"
                 >
-                  <strong>{t("nav.notificationsTitle")}</strong>
-                  {notificationData.items.slice(0, 5).map((item) => (
-                    <button
-                      className="notification-item"
-                      key={item.id}
-                      onClick={() =>
-                        api
-                          .post(`/workflow/notifications/${item.id}/read`)
-                          .then(() =>
-                            api
-                              .get("/workflow/notifications")
-                              .then(({ data }) => setNotificationData(data))
-                          )
-                      }
-                    >
-                      {item.message}
-                      {!item.readAt && <small> • {t("common.new")}</small>}
-                    </button>
-                  ))}
-                  {notificationData.items.length === 0 && (
-                    <p>{t("nav.noNotifications")}</p>
-                  )}
-                  {notificationPath ? (
-                    <>
-                      <p>{t("nav.viewUpdates")}</p>
-                      <Link
-                        to={notificationPath}
-                        onClick={() => setNotificationsOpen(false)}
+                  <div className="dashboard-notifications__head">
+                    <strong>{t("nav.notificationsTitle")}</strong>
+                    {notificationData.unreadCount > 0 && (
+                      <span className="notification-pill">{notificationData.unreadCount} new</span>
+                    )}
+                  </div>
+                  <div className="dashboard-notifications__list">
+                    {(notificationData.items || []).slice(0, 5).map((item) => (
+                      <button
+                        className={`notification-item${!item.readAt ? " notification-item--unread" : ""}`}
+                        key={item.id}
+                        type="button"
+                        onClick={() =>
+                          api
+                            .post(`/workflow/notifications/${item.id}/read`)
+                            .then(() =>
+                              api
+                                .get("/workflow/notifications")
+                                .then(({ data }) => setNotificationData(data))
+                            )
+                        }
                       >
-                        {t("nav.openNotifications")}
-                      </Link>
-                    </>
-                  ) : (
-                    <p>{t("nav.allCaughtUp")}</p>
+                        <span>{item.message}</span>
+                        {!item.readAt && <small>{t("common.new")}</small>}
+                      </button>
+                    ))}
+                    {(!notificationData.items || notificationData.items.length === 0) && (
+                      <p className="dashboard-notifications__empty">{t("nav.noNotifications")}</p>
+                    )}
+                  </div>
+                  {notificationPath && (
+                    <Link
+                      className="dashboard-notifications__footer-link"
+                      to={notificationPath}
+                      onClick={() => setNotificationsOpen(false)}
+                    >
+                      {t("nav.openNotifications")}
+                    </Link>
                   )}
                 </div>
               )}

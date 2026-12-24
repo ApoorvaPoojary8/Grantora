@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowUpDown, RefreshCw, ShieldCheck, UserCheck, UsersRound, UserX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   deleteBeneficiary,
@@ -7,6 +8,12 @@ import {
   updateBeneficiaryStatus,
   getBeneficiaryApplications,
 } from "../services/beneficiaryService";
+import {
+  ConfirmModal,
+  KpiCard,
+  PaginationBar,
+  StatusBadge,
+} from "../components/ui/DataWidgets";
 import api from "../services/api";
 import {
   formatLocalizedDate,
@@ -14,6 +21,8 @@ import {
   translateEnum,
 } from "../i18n/helpers";
 import "../styles/AdminDashboard.css";
+
+const BEN_PAGE_SIZE = 10;
 
 function AdminDashboard() {
   const { t, i18n } = useTranslation();
@@ -31,6 +40,9 @@ function AdminDashboard() {
   const [actionError, setActionError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [expandedAppId, setExpandedAppId] = useState(null);
+  const [sortDir, setSortDir] = useState("desc");
+  const [page, setPage] = useState(0);
+  const [confirmState, setConfirmState] = useState(null);
 
   const [filters, setFilters] = useState({
     search: "",
@@ -107,6 +119,28 @@ function AdminDashboard() {
     return true;
   });
 
+  const sortedBeneficiaries = useMemo(() => {
+    return [...filteredBeneficiaries].sort((a, b) =>
+      sortDir === "desc" ? (b.id || 0) - (a.id || 0) : (a.id || 0) - (b.id || 0)
+    );
+  }, [filteredBeneficiaries, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedBeneficiaries.length / BEN_PAGE_SIZE));
+  const pagedBeneficiaries = sortedBeneficiaries.slice(
+    page * BEN_PAGE_SIZE,
+    (page + 1) * BEN_PAGE_SIZE
+  );
+
+  useEffect(() => {
+    setPage(0);
+  }, [filters, sortDir]);
+
+  const activeCount = beneficiaries.filter((b) => b.active !== false).length;
+  const inactiveCount = beneficiaries.length - activeCount;
+  const statesCount = new Set(
+    beneficiaries.map((b) => b.state?.trim()).filter(Boolean)
+  ).size;
+
   const handleViewDetails = async (id) => {
     setSelectedBeneficiary(null);
     setDetailsError("");
@@ -143,74 +177,82 @@ function AdminDashboard() {
     }
   };
 
-  const handleToggleStatus = async (beneficiary) => {
+  const handleToggleStatus = (beneficiary) => {
     const nextActive = beneficiary.active === false ? true : false;
     const actionLabel = nextActive ? t("common.activate").toLowerCase() : t("common.deactivate").toLowerCase();
     const name = beneficiary.fullName || t("admin.thisBeneficiary");
 
-    if (!window.confirm(t("admin.confirmToggleStatus", { action: actionLabel, name }))) {
-      return;
-    }
-
-    setStatusUpdatingId(beneficiary.id);
-    setActionError("");
-    setSuccessMessage("");
-
-    try {
-      const response = await updateBeneficiaryStatus(beneficiary.id, nextActive);
-      const updated = response.data;
-      setBeneficiaries((current) =>
-        current.map((item) => (item.id === beneficiary.id ? updated : item))
-      );
-      if (selectedBeneficiary?.id === beneficiary.id) {
-        setSelectedBeneficiary(updated);
-      }
-      setSuccessMessage(
-        t("admin.statusUpdated", {
-          name,
-          status: nextActive ? t("common.active") : t("common.inactive"),
-        })
-      );
-    } catch (err) {
-      setActionError(
-        err.response?.data?.message ||
-          err.response?.data?.error ||
-          t("admin.statusUpdateError", { name })
-      );
-    } finally {
-      setStatusUpdatingId(null);
-    }
+    setConfirmState({
+      title: nextActive ? "Activate Beneficiary" : "Deactivate Beneficiary",
+      message: t("admin.confirmToggleStatus", { action: actionLabel, name }),
+      confirmLabel: nextActive ? t("common.activate") : t("common.deactivate"),
+      variant: nextActive ? "primary" : "danger",
+      onConfirm: async () => {
+        setStatusUpdatingId(beneficiary.id);
+        setActionError("");
+        setSuccessMessage("");
+        try {
+          const response = await updateBeneficiaryStatus(beneficiary.id, nextActive);
+          const updated = response.data;
+          setBeneficiaries((current) =>
+            current.map((item) => (item.id === beneficiary.id ? updated : item))
+          );
+          if (selectedBeneficiary?.id === beneficiary.id) {
+            setSelectedBeneficiary(updated);
+          }
+          setSuccessMessage(
+            t("admin.statusUpdated", {
+              name,
+              status: nextActive ? t("common.active") : t("common.inactive"),
+            })
+          );
+        } catch (err) {
+          setActionError(
+            err.response?.data?.message ||
+              err.response?.data?.error ||
+              t("admin.statusUpdateError", { name })
+          );
+        } finally {
+          setStatusUpdatingId(null);
+          setConfirmState(null);
+        }
+      },
+    });
   };
 
-  const handleDelete = async (beneficiary) => {
+  const handleDelete = (beneficiary) => {
     const name = beneficiary.fullName || t("admin.thisBeneficiary");
-    if (!window.confirm(t("admin.confirmDelete", { name }))) {
-      return;
-    }
-
-    setDeletingId(beneficiary.id);
-    setActionError("");
-    setSuccessMessage("");
-
-    try {
-      await deleteBeneficiary(beneficiary.id);
-      setBeneficiaries((current) =>
-        current.filter((item) => item.id !== beneficiary.id)
-      );
-      if (selectedBeneficiary?.id === beneficiary.id) {
-        setSelectedBeneficiary(null);
-        setApplications([]);
-      }
-      setSuccessMessage(t("admin.deletedSuccess"));
-    } catch (err) {
-      setActionError(
-        err.response?.data?.message ||
-          err.response?.data?.error ||
-          t("admin.deleteError")
-      );
-    } finally {
-      setDeletingId(null);
-    }
+    setConfirmState({
+      title: "Delete Beneficiary Profile",
+      message: t("admin.confirmDelete", { name }),
+      confirmLabel: t("common.delete"),
+      variant: "danger",
+      onConfirm: async () => {
+        setDeletingId(beneficiary.id);
+        setActionError("");
+        setSuccessMessage("");
+        try {
+          await deleteBeneficiary(beneficiary.id);
+          setBeneficiaries((current) =>
+            current.filter((item) => item.id !== beneficiary.id)
+          );
+          if (selectedBeneficiary?.id === beneficiary.id) {
+            setSelectedBeneficiary(null);
+            setApplications([]);
+          }
+          setSuccessMessage(t("admin.deletedSuccess"));
+        } catch (err) {
+          setActionError(
+            err.response?.data?.message ||
+              err.response?.data?.error ||
+              t("admin.deleteError")
+          );
+        } finally {
+          setDeletingId(null);
+          setConfirmState(null);
+        }
+      },
+    });
   };
 
   const handleDownloadDocument = async (appId, docId, fileName) => {
@@ -244,13 +286,21 @@ function AdminDashboard() {
               <p>{t("admin.beneficiariesSubtitle")}</p>
             </div>
             <button
-              className="admin-dashboard__secondary-button"
+              className="ui-btn"
               type="button"
               onClick={loadBeneficiaries}
               disabled={loading}
             >
+              <RefreshCw size={15} aria-hidden="true" />
               {loading ? t("common.loading") : t("common.refresh")}
             </button>
+          </div>
+
+          <div className="ui-kpi-grid" style={{ marginBottom: "20px" }}>
+            <KpiCard label="Total Beneficiaries" value={beneficiaries.length} icon={UsersRound} />
+            <KpiCard label="Active Accounts" value={activeCount} icon={UserCheck} tone="success" />
+            <KpiCard label="Inactive Accounts" value={inactiveCount} icon={UserX} tone="error" />
+            <KpiCard label="States Represented" value={statesCount} icon={ShieldCheck} />
           </div>
 
           {error && (
@@ -330,7 +380,16 @@ function AdminDashboard() {
             <table className="admin-dashboard__table">
               <thead>
                 <tr>
-                  <th scope="col">{t("admin.colId")}</th>
+                  <th scope="col">
+                    <button
+                      type="button"
+                      style={{ display: "inline-flex", alignItems: "center", gap: "4px", border: 0, background: "transparent", font: "inherit", color: "inherit", cursor: "pointer", padding: 0 }}
+                      onClick={() => setSortDir((d) => (d === "desc" ? "asc" : "desc"))}
+                    >
+                      {t("admin.colId")}
+                      <ArrowUpDown size={13} aria-hidden="true" />
+                    </button>
+                  </th>
                   <th scope="col">{t("admin.colName")}</th>
                   <th scope="col">{t("admin.colEmail")}</th>
                   <th scope="col">{t("admin.colPhone")}</th>
@@ -361,7 +420,7 @@ function AdminDashboard() {
                     </td>
                   </tr>
                 ) : (
-                  filteredBeneficiaries.map((beneficiary) => (
+                  pagedBeneficiaries.map((beneficiary) => (
                     <tr key={beneficiary.id}>
                       <td>#{beneficiary.id}</td>
                       <td><strong>{beneficiary.fullName || "—"}</strong></td>
@@ -377,15 +436,9 @@ function AdminDashboard() {
                           : "—"}
                       </td>
                       <td>
-                        <span
-                          className={`admin-dashboard__status-badge ${
-                            beneficiary.active !== false
-                              ? "admin-dashboard__status-badge--active"
-                              : "admin-dashboard__status-badge--inactive"
-                          }`}
-                        >
+                        <StatusBadge status={beneficiary.active !== false ? "ACTIVE" : "INACTIVE"}>
                           {beneficiary.active !== false ? t("common.active") : t("common.inactive")}
-                        </span>
+                        </StatusBadge>
                       </td>
                       <td>
                         {formatLocalizedDate(beneficiary.registrationDate, i18n.language)}
@@ -433,6 +486,15 @@ function AdminDashboard() {
               </tbody>
             </table>
           </div>
+          {!loading && !error && (
+            <PaginationBar
+              page={page}
+              totalPages={totalPages}
+              totalItems={sortedBeneficiaries.length}
+              pageSize={BEN_PAGE_SIZE}
+              onPageChange={setPage}
+            />
+          )}
         </section>
 
         {(detailsLoading || detailsError || selectedBeneficiary) && (
@@ -692,6 +754,17 @@ function AdminDashboard() {
           </section>
         )}
       </div>
+
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ""}
+        message={confirmState?.message || ""}
+        confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        variant={confirmState?.variant || "primary"}
+        busy={Boolean(deletingId || statusUpdatingId)}
+        onConfirm={() => confirmState?.onConfirm?.()}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 }
